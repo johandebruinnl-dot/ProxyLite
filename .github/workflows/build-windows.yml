@@ -1,0 +1,47 @@
+name: Build Windows executable
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Build standalone executable
+        working-directory: ProxyAppliance
+        shell: pwsh
+        run: .\build-executable.ps1
+
+      - name: Record SHA-256
+        shell: pwsh
+        run: |
+          Get-FileHash .\ProxyAppliance\dist\ProxyApplianceConfigurator.exe -Algorithm SHA256 |
+            Format-List | Out-File .\ProxyAppliance\dist\SHA256SUMS.txt -Encoding ascii
+
+      - name: Verify artifact contains no appliance media
+        shell: pwsh
+        run: |
+          if (Test-Path .\ProxyAppliance\dist\hvproxy.iso) {
+            throw 'Public artifact unexpectedly contains hvproxy.iso.'
+          }
+          if (Test-Path .\ProxyAppliance\dist\config.vfd) {
+            throw 'Public artifact unexpectedly contains config.vfd.'
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProxyApplianceConfigurator-windows-x64
+          path: ProxyAppliance/dist/
+          if-no-files-found: error

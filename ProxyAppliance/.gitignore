@@ -1,0 +1,27 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
+.build/
+build/
+dist/
+
+# Vendor appliance media and configurations may contain proprietary code,
+# private keys, or password hashes. Obtain them separately and keep them local.
+hvproxy.iso
+config.vfd
+*.vfd
+*.flp
+
+# Generated deployment bundles and VMware runtime state.
+deployments/
+*.zip
+*.ova
+*.ovf
+*.vmx
+*.vmxf
+*.vmsd
+*.vmem
+*.vmss
+*.nvram
+vmware.log*

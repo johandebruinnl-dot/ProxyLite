@@ -1,0 +1,53 @@
+{
+  "profileVersion": 1,
+  "hostname": "lab-proxy-01",
+  "domain": "lab.example.com",
+  "dnsServers": [
+    "10.10.0.53"
+  ],
+  "external": {
+    "mode": "static",
+    "ip": "10.10.0.25",
+    "prefix": 24,
+    "gateway": "10.10.0.1"
+  },
+  "routeInternal": true,
+  "isolatedNetworks": [
+    {
+      "id": "servers",
+      "name": "Isolated servers",
+      "gatewayIp": "172.20.10.1",
+      "prefix": 24,
+      "masqueradeCidr": "172.31.10.0/24",
+      "dhcp": {
+        "enabled": false,
+        "start": "172.20.10.100",
+        "end": "172.20.10.199",
+        "dnsServers": []
+      }
+    },
+    {
+      "id": "clients",
+      "name": "Isolated clients",
+      "gatewayIp": "172.20.20.1",
+      "prefix": 24,
+      "masqueradeCidr": "172.31.20.0/24",
+      "dhcp": {
+        "enabled": true,
+        "start": "172.20.20.100",
+        "end": "172.20.20.199",
+        "dnsServers": [
+          "172.20.10.53"
+        ]
+      }
+    }
+  ],
+  "pinholes": [
+    {
+      "name": "Lab web server",
+      "networkId": "servers",
+      "isolatedIp": "172.20.10.80",
+      "accessIp": "10.10.0.80"
+    }
+  ]
+}

@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proxy Appliance Configurator</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">PA</span>
+      <div>
+        <strong>Proxy Appliance</strong>
+        <span>Network configurator</span>
+      </div>
+    </div>
+    <div class="toolbar">
+      <input id="file-input" type="file" accept=".json,.vfd,.xml" hidden>
+      <button id="import-button" class="button ghost" type="button">Import</button>
+      <button id="save-profile-button" class="button ghost" type="button">Save profile</button>
+      <button id="export-button" class="button primary" type="button">Download config.vfd</button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="hero">
+      <div>
+        <p class="eyebrow">Virtual lab gateway</p>
+        <h1>Shape the boundary between production and isolated networks.</h1>
+        <p class="lede">Configure the external adapter, up to nine isolated vNICs, routed masquerade ranges, DHCP, and explicit one-to-one access IPs. Nothing is sent off this machine.</p>
+      </div>
+      <div class="topology" aria-label="Network topology">
+        <div class="node outside">Production<br><small>eth0</small></div>
+        <div class="connection"><span></span><b>NAT</b><span></span></div>
+        <div class="node appliance">Proxy<br><small>VLAB namespace</small></div>
+        <div class="connection"><span></span><b>route</b><span></span></div>
+        <div class="node inside">Isolated<br><small>eth1–eth9</small></div>
+      </div>
+    </section>
+
+    <div id="notice" class="notice hidden" role="status"></div>
+
+    <form id="config-form" novalidate>
+      <section class="card section-card">
+        <div class="section-heading">
+          <div>
+            <span class="step">01</span>
+            <h2>Appliance identity</h2>
+            <p>Used for DHCP identification and local name resolution.</p>
+          </div>
+          <span id="validation-badge" class="badge checking">Checking…</span>
+        </div>
+        <div class="field-grid two">
+          <label>Hostname
+            <input id="hostname" name="hostname" autocomplete="off" required>
+          </label>
+          <label>DNS domain <span class="optional">optional</span>
+            <input id="domain" name="domain" placeholder="lab.example.com" autocomplete="off">
+          </label>
+          <label class="wide">DNS servers <span class="optional">comma-separated</span>
+            <input id="dns-servers" name="dnsServers" placeholder="10.0.0.53, 10.0.0.54" autocomplete="off">
+          </label>
+        </div>
+      </section>
+
+      <section class="card section-card">
+        <div class="section-heading">
+          <div>
+            <span class="step">02</span>
+            <h2>Production side</h2>
+            <p>The first virtual NIC is always <code>eth0</code> and must attach to the external/production switch.</p>
+          </div>
+          <span class="interface-tag">eth0</span>
+        </div>
+        <div class="segmented" role="group" aria-label="External addressing mode">
+          <label><input type="radio" name="external-mode" value="dhcp"><span>DHCP</span></label>
+          <label><input type="radio" name="external-mode" value="static"><span>Static IPv4</span></label>
+        </div>
+        <div id="external-static" class="field-grid three">
+          <label>Appliance IP
+            <input id="external-ip" inputmode="decimal" placeholder="10.20.0.25">
+          </label>
+          <label>Prefix
+            <input id="external-prefix" type="number" min="1" max="30">
+          </label>
+          <label>Default gateway <span class="optional">optional</span>
+            <input id="external-gateway" inputmode="decimal" placeholder="10.20.0.1">
+          </label>
+        </div>
+      </section>
+
+      <section class="card section-card">
+        <div class="section-heading">
+          <div>
+            <span class="step">03</span>
+            <h2>Isolated networks</h2>
+            <p>NIC order matters: the first row maps to <code>eth1</code>, the second to <code>eth2</code>, and so on.</p>
+          </div>
+          <button id="add-network" class="button secondary" type="button">Add network</button>
+        </div>
+        <label class="switch-row">
+          <span><strong>Route between isolated vNICs</strong><small>Allows east-west traffic among the configured isolated subnets.</small></span>
+          <input id="route-internal" type="checkbox" role="switch">
+        </label>
+        <div id="networks" class="stack"></div>
+      </section>
+
+      <section class="card section-card">
+        <div class="section-heading">
+          <div>
+            <span class="step">04</span>
+            <h2>Access IP pinholes</h2>
+            <p>Reserve an unused external IP and map it one-to-one to a VM in an isolated network. All IP protocols are forwarded.</p>
+          </div>
+          <button id="add-pinhole" class="button secondary" type="button">Add pinhole</button>
+        </div>
+        <div id="pinholes" class="stack"></div>
+        <div id="empty-pinholes" class="empty-state">No direct access IPs configured. Masquerade routing still provides subnet access.</div>
+      </section>
+
+      <section class="card section-card review-card">
+        <div class="section-heading">
+          <div>
+            <span class="step">05</span>
+            <h2>Validate and deploy</h2>
+            <p>The generated file is native settings v2 XML padded to a 1.44 MB virtual floppy image.</p>
+          </div>
+          <button id="validate-button" class="button secondary" type="button">Validate now</button>
+        </div>
+        <div id="errors" class="messages error hidden"></div>
+        <div id="warnings" class="messages warning hidden"></div>
+        <div class="summary-grid">
+          <div><span>External NIC</span><strong id="summary-external">—</strong></div>
+          <div><span>Isolated NICs</span><strong id="summary-networks">—</strong></div>
+          <div><span>Pinholes</span><strong id="summary-pinholes">—</strong></div>
+          <div><span>Image size</span><strong>1.44 MB</strong></div>
+        </div>
+        <h3>Client routes</h3>
+        <p class="hint">Masquerade networks need a route through the appliance. Static pinhole IPs on the eth0 subnet do not.</p>
+        <div id="routes" class="route-list"></div>
+        <details>
+          <summary>Preview generated XML</summary>
+          <pre id="xml-preview">Validate to generate a preview.</pre>
+        </details>
+      </section>
+    </form>
+
+    <section class="card section-card deployer-card">
+      <div class="section-heading">
+        <div>
+          <span class="step">06</span>
+          <h2>Deploy appliance VM</h2>
+          <p>Build an auditable bundle or create and start the VM directly. Existing VMs and directories are never overwritten.</p>
+        </div>
+        <button id="refresh-capabilities" class="button ghost" type="button">Refresh prerequisites</button>
+      </div>
+
+      <div id="capability-strip" class="capability-strip"></div>
+      <div class="field-grid three deployment-basics">
+        <label>Hypervisor
+          <select id="deploy-target">
+            <option value="workstation">VMware Workstation</option>
+            <option value="hyperv">Microsoft Hyper-V</option>
+            <option value="proxmox">Proxmox VE</option>
+            <option value="esxi">VMware ESXi / vCenter</option>
+          </select>
+        </label>
+        <label>VM name
+          <input id="deploy-name" value="proxy-appliance" autocomplete="off">
+        </label>
+        <label>Memory (MB)
+          <input id="deploy-memory" type="number" min="1024" max="4096" value="1024">
+        </label>
+        <label class="wide">Appliance ISO path
+          <input id="deploy-iso" placeholder="Automatically uses hvproxy.iso beside the executable">
+        </label>
+      </div>
+
+      <div id="deploy-target-fields"></div>
+
+      <div class="confirm-panel">
+        <div>
+          <strong>Explicit deployment confirmation</strong>
+          <p>Previewing and downloading a bundle are read-only. To create a VM, type <code id="confirmation-phrase">DEPLOY proxy-appliance</code>.</p>
+        </div>
+        <input id="deploy-confirmation" autocomplete="off" placeholder="Type the phrase exactly">
+      </div>
+
+      <div class="deploy-actions">
+        <button id="preview-deployment" class="button secondary" type="button">Preview plan</button>
+        <button id="download-bundle" class="button ghost" type="button">Download deployment bundle</button>
+        <button id="run-deployment" class="button primary" type="button">Create and start VM</button>
+      </div>
+      <div id="deployment-errors" class="messages error hidden"></div>
+      <div id="deployment-warnings" class="messages warning hidden"></div>
+      <div id="deployment-result" class="deployment-result hidden"></div>
+    </section>
+
+    <section class="card deploy-card">
+      <p class="eyebrow">Deployment checklist</p>
+      <ol>
+        <li>Create a small Generation 1 VM (Hyper-V) or BIOS-compatible VM and attach <code>hvproxy.iso</code> as its boot media.</li>
+        <li>Add NICs in this exact order: external switch first, then one isolated/private switch for every row above.</li>
+        <li>Attach the downloaded <code>config.vfd</code> as the VM’s virtual floppy. Disable Secure Boot if the hypervisor requires it.</li>
+        <li>Boot the appliance and set each isolated VM’s gateway to the corresponding proxy gateway IP.</li>
+        <li>Add the displayed masquerade routes to clients or an upstream router, then test before exposing access IPs broadly.</li>
+      </ol>
+    </section>
+  </main>
+
+  <footer>
+    <span>Local configurator · accounts locked by default · IPv4</span>
+    <span>Use only on networks you administer</span>
+  </footer>
+  <script src="/app.js" defer></script>
+</body>
+</html>
