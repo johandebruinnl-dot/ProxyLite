@@ -24,6 +24,8 @@ open-vm-tools
 spice-vdagent
 iproute2
 iputils-ping
+traceroute
+lldpd
 sudo
 ca-certificates
 procps

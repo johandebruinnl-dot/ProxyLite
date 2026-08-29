@@ -1,0 +1,1 @@
+tinypinger ALL=(root) NOPASSWD: /usr/local/sbin/tinypinger-lldp status

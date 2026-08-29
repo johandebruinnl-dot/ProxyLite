@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+
+if [ "$#" -ne 1 ] || [ "$1" != "status" ]; then
+  echo "Usage: tinypinger-lldp status" >&2
+  exit 2
+fi
+
+echo "LOCAL LLDP IDENTITY"
+/usr/sbin/lldpcli show chassis details 2>&1 || true
+echo
+echo "ETH0 LLDP INTERFACE"
+/usr/sbin/lldpcli show interfaces ports eth0 details 2>&1 || true
+echo
+echo "ETH0 LLDP STATISTICS"
+/usr/sbin/lldpcli show statistics ports eth0 2>&1 || true
+echo
+echo "DISCOVERED LLDP NEIGHBORS"
+/usr/sbin/lldpcli show neighbors ports eth0 details 2>&1 || true

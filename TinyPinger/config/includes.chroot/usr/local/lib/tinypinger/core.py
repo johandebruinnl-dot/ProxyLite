@@ -60,8 +60,8 @@ def validate_static(address: str, prefix: str | int, gateway: str, dns: str = ""
     return StaticConfig(ip, prefix_value, router, parse_dns(dns))
 
 
-def validate_target(value: str) -> str:
-    return str(_ipv4(value, "Ping target"))
+def validate_target(value: str, label: str = "Target") -> str:
+    return str(_ipv4(value, label))
 
 
 def render_dhcp() -> str:

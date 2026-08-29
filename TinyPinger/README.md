@@ -11,8 +11,11 @@ one full-screen GTK application. The application:
 - shows the current address, prefix, default gateway, and network mode;
 - accepts a validated manual IPv4 address, prefix, gateway, and up to three DNS
   servers when DHCP is unavailable or belongs to the wrong virtual network;
-- creates multiple independent ping panels, one per IPv4 target; and
-- starts, stops, and removes each ping process without invoking a shell.
+- creates multiple independent ping panels, one per IPv4 target;
+- creates independent, bounded IPv4 traceroute panels;
+- advertises itself as `tinyPinger` over LLDP on `eth0` and displays discovered
+  LLDP neighbor details; and
+- starts, stops, and removes each diagnostic process without invoking a shell.
 
 Manual network changes are intentionally runtime-only. Rebooting restores DHCP,
 which keeps the ISO safe and repeatable for lab use.
@@ -42,7 +45,11 @@ production/NAT -- ProxyLite eth0
 
 4. tinyPinger first tries DHCP. VMware host-only networks commonly run their own
    DHCP server, so a lease such as `192.168.x.x` may appear even though ProxyLite's
-   isolated subnet is `172.20.10.0/24`. In that case, enter:
+   isolated subnet is `172.20.10.0/24`. DHCP is a Layer-2 broadcast: every DHCP
+   server attached to that VMnet can answer it, and the client does not know
+   which server you intended. ProxyLite's default isolated profile has its DHCP
+   server disabled, while VMware enables DHCP on VMnet1 by default. In that
+   situation VMware is the only server answering. Enter:
 
    - IP address: `172.20.10.40`
    - Prefix: `24`
@@ -51,7 +58,28 @@ production/NAT -- ProxyLite eth0
 
    Then select **Apply static IPv4**.
 5. Select **Ping gateway**. A terminal panel should show replies from
-   `172.20.10.1`. Add other IPv4 targets to open more independent panels.
+   `172.20.10.1`. Add other IPv4 targets to open more independent panels. Use
+   **Trace gateway** or enter another IPv4 destination under **Traceroute** to
+   see each routed hop.
+
+## Ping, traceroute, and LLDP
+
+- **Ping** runs continuously until stopped. Every IPv4 target has an independent
+  output panel and process.
+- **Traceroute** sends one UDP probe per hop, uses numeric output, waits up to two
+  seconds per probe, and stops after 20 hops. These limits keep an unreachable
+  trace from occupying the console indefinitely.
+- **LLDP** starts automatically and advertises the system name `tinyPinger`, its
+  Debian Live platform, and its system description on `eth0`. Select **Refresh
+  LLDP** to show the local advertised chassis plus every neighbor reported by
+  `lldpd`.
+
+LLDP is local-link discovery, not routed discovery. A neighbor must share the
+same Layer-2 segment and must also transmit LLDP. In addition, IEEE link-local
+LLDP frames are often consumed or filtered by virtual switches. VMware,
+Hyper-V, Proxmox, and ESXi security/passthrough settings therefore determine
+whether a VM can see a physical switch or another guest. An empty neighbor list
+does not by itself mean tinyPinger failed to advertise.
 
 Do not attach tinyPinger to a bridged production network when the intent is to
 test the protected side. Its only vNIC belongs on the same isolated vSwitch,
@@ -60,7 +88,9 @@ port group, bridge, or VMnet as the relevant ProxyLite isolated vNIC.
 ## Other hypervisors
 
 tinyPinger needs one vCPU, 1 GB RAM, the ISO as bootable CD/DVD media, and one
-E1000-compatible or standard virtual NIC. Attach that NIC as follows:
+E1000-compatible or standard virtual NIC. It does not use a virtual floppy; the
+VMware deployment helper explicitly disables floppy presence and autodetection.
+Attach the NIC as follows:
 
 The live image includes display and guest-integration support for VMware SVGA,
 QXL/SPICE, generic VESA/framebuffer, and kernel modesetting displays. This
@@ -76,9 +106,10 @@ screen; its detailed diagnostic log is `/tmp/tinypinger-session.log`.
 | VMware ESXi/vCenter | The same isolated port group used by a ProxyLite isolated adapter |
 | VMware Workstation | The same custom VMnet used by a ProxyLite isolated adapter |
 
-Avoid enabling a second DHCP server on that isolated segment. If a hypervisor's
-built-in DHCP cannot be disabled, use tinyPinger's static configuration after
-boot, or create a dedicated virtual network without hypervisor DHCP.
+Avoid enabling a second DHCP server on that isolated segment. Either enable
+ProxyLite DHCP and disable the hypervisor DHCP, use tinyPinger's static
+configuration after boot, or create a dedicated virtual network without
+hypervisor DHCP.
 
 ## Build the ISO
 
@@ -103,6 +134,9 @@ same reproducible build with the **Build tinyPinger ISO** workflow.
 
 - Ping targets are IPv4 literals, not hostnames or arbitrary command strings.
 - Ping processes are created from a fixed argument list with no shell.
+- Traceroute targets are also IPv4 literals and use a fixed, bounded command.
+- The graphical account receives read-only access to a fixed LLDP status helper;
+  it cannot pass arbitrary `lldpcli` commands.
 - The unprivileged graphical account can only run the fixed network helper with
   `sudo`; the helper validates values and only rewrites the fixed `eth0`
   systemd-networkd file.

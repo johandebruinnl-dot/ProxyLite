@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Fullscreen GTK multi-target ping console for tinyPinger Live CD."""
+"""Fullscreen GTK network diagnostic console for tinyPinger Live CD."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ button:hover { background: #205164; }
 .danger { background: #6c2b36; }
 .terminal { background: #020709; color: #77f2cb; font-family: Monospace; font-size: 12px; }
 .terminal text { background: #020709; color: #77f2cb; }
-.ping-card { background: #091821; border: 1px solid #28515e; border-radius: 8px; padding: 9px; }
+.diagnostic-card { background: #091821; border: 1px solid #28515e; border-radius: 8px; padding: 9px; }
 """
 
 
@@ -87,7 +87,7 @@ class PingPanel(Gtk.Box):
         self.target = target
         self.remove_callback = remove_callback
         self.process: subprocess.Popen[str] | None = None
-        self.get_style_context().add_class("ping-card")
+        self.get_style_context().add_class("diagnostic-card")
         self.set_size_request(455, 245)
 
         header = Gtk.Box(spacing=8)
@@ -169,6 +169,93 @@ class PingPanel(Gtk.Box):
         self.remove_callback(self)
 
 
+class TracePanel(Gtk.Box):
+    def __init__(self, target: str, remove_callback) -> None:
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=7)
+        self.target = target
+        self.remove_callback = remove_callback
+        self.process: subprocess.Popen[str] | None = None
+        self.get_style_context().add_class("diagnostic-card")
+        self.set_size_request(455, 245)
+
+        header = Gtk.Box(spacing=8)
+        label = Gtk.Label(label=f"TRACEROUTE  {target}", xalign=0)
+        label.get_style_context().add_class("section-title")
+        header.pack_start(label, True, True, 0)
+        self.state = Gtk.Label(label="Ready")
+        header.pack_start(self.state, False, False, 0)
+        header.pack_start(button("Run", self.start, "primary"), False, False, 0)
+        header.pack_start(button("Stop", self.stop), False, False, 0)
+        header.pack_start(button("Remove", self.remove, "danger"), False, False, 0)
+        self.pack_start(header, False, False, 0)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        self.output = Gtk.TextView()
+        self.output.set_editable(False)
+        self.output.set_cursor_visible(False)
+        self.output.set_monospace(True)
+        self.output.set_wrap_mode(Gtk.WrapMode.NONE)
+        self.output.get_style_context().add_class("terminal")
+        scroll.add(self.output)
+        self.pack_start(scroll, True, True, 0)
+
+    def append(self, text: str) -> bool:
+        buffer = self.output.get_buffer()
+        buffer.insert(buffer.get_end_iter(), text.rstrip("\n") + "\n")
+        mark = buffer.create_mark(None, buffer.get_end_iter(), False)
+        self.output.scroll_mark_onscreen(mark)
+        return False
+
+    def set_state(self, text: str) -> bool:
+        self.state.set_text(text)
+        return False
+
+    def start(self, *_args) -> None:
+        if self.process and self.process.poll() is None:
+            return
+        command = ["/usr/bin/traceroute", "-n", "-m", "20", "-q", "1", "-w", "2", self.target]
+        self.output.get_buffer().set_text("")
+        self.append(f"$ traceroute -n -m 20 -q 1 -w 2 {self.target}")
+        try:
+            self.process = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                start_new_session=True,
+            )
+        except OSError as exc:
+            self.append(f"ERROR: {exc}")
+            self.set_state("Error")
+            return
+        self.set_state("Running")
+        threading.Thread(target=self._read_output, daemon=True).start()
+
+    def _read_output(self) -> None:
+        process = self.process
+        if not process or not process.stdout:
+            return
+        for line in process.stdout:
+            GLib.idle_add(self.append, line)
+        return_code = process.wait()
+        state = "Complete" if return_code == 0 else ("Stopped" if return_code == -signal.SIGTERM else f"Exit {return_code}")
+        GLib.idle_add(self.set_state, state)
+
+    def stop(self, *_args) -> None:
+        process = self.process
+        if process and process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+
+    def remove(self, *_args) -> None:
+        self.stop()
+        self.remove_callback(self)
+
+
 class TinyPinger(Gtk.Window):
     def __init__(self) -> None:
         super().__init__(title="tinyPinger Live CD")
@@ -177,6 +264,7 @@ class TinyPinger(Gtk.Window):
         self.connect("destroy", Gtk.main_quit)
         self.connect("key-press-event", self.on_key)
         self.panels: list[PingPanel] = []
+        self.trace_panels: list[TracePanel] = []
         self.current_gateway = ""
         self.fields_initialized = False
 
@@ -196,16 +284,27 @@ class TinyPinger(Gtk.Window):
         body.pack_start(self.build_network_card(), False, False, 0)
         body.pack_start(self.build_ping_toolbar(), False, False, 0)
 
-        self.flow = Gtk.FlowBox()
-        self.flow.set_selection_mode(Gtk.SelectionMode.NONE)
-        self.flow.set_max_children_per_line(2)
-        self.flow.set_column_spacing(12)
-        self.flow.set_row_spacing(12)
-        self.flow.set_homogeneous(True)
-        body.pack_start(self.flow, True, True, 0)
+        self.ping_flow = self.diagnostic_flow()
+        body.pack_start(self.ping_flow, False, False, 0)
+        body.pack_start(self.build_trace_toolbar(), False, False, 0)
+        self.trace_flow = self.diagnostic_flow()
+        body.pack_start(self.trace_flow, False, False, 0)
+        body.pack_start(self.build_lldp_card(), False, False, 0)
 
         GLib.timeout_add_seconds(3, self.refresh_network)
+        GLib.timeout_add_seconds(8, self.refresh_lldp_once)
         self.refresh_network()
+        self.refresh_lldp()
+
+    @staticmethod
+    def diagnostic_flow() -> Gtk.FlowBox:
+        flow = Gtk.FlowBox()
+        flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        flow.set_max_children_per_line(2)
+        flow.set_column_spacing(12)
+        flow.set_row_spacing(12)
+        flow.set_homogeneous(True)
+        return flow
 
     def build_header(self) -> Gtk.Widget:
         bar = Gtk.Box(spacing=12)
@@ -271,6 +370,52 @@ class TinyPinger(Gtk.Window):
         card.pack_start(button("Stop all", self.stop_all), False, False, 0)
         self.ping_message = Gtk.Label(label="Each target gets its own independent terminal panel.")
         card.pack_start(self.ping_message, False, False, 0)
+        return card
+
+    def build_trace_toolbar(self) -> Gtk.Widget:
+        card = Gtk.Box(spacing=9)
+        card.get_style_context().add_class("card")
+        title = Gtk.Label(label="Traceroute", xalign=0)
+        title.get_style_context().add_class("section-title")
+        card.pack_start(title, False, False, 0)
+        self.trace_entry = Gtk.Entry()
+        self.trace_entry.set_placeholder_text("IPv4 destination, for example 1.1.1.1")
+        self.trace_entry.connect("activate", self.add_trace_from_entry)
+        card.pack_start(self.trace_entry, True, True, 0)
+        card.pack_start(button("Run traceroute", self.add_trace_from_entry, "primary"), False, False, 0)
+        card.pack_start(button("Trace gateway", self.add_gateway_trace), False, False, 0)
+        self.trace_message = Gtk.Label(label="One UDP probe per hop · maximum 20 hops · numeric output")
+        self.trace_message.get_style_context().add_class("subtitle")
+        card.pack_start(self.trace_message, False, False, 0)
+        return card
+
+    def build_lldp_card(self) -> Gtk.Widget:
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+        card.get_style_context().add_class("card")
+        header = Gtk.Box(spacing=9)
+        title = Gtk.Label(label="LLDP advertisement and neighbors", xalign=0)
+        title.get_style_context().add_class("section-title")
+        header.pack_start(title, True, True, 0)
+        header.pack_end(button("Refresh LLDP", self.refresh_lldp, "primary"), False, False, 0)
+        card.pack_start(header, False, False, 0)
+        hint = Gtk.Label(
+            label="tinyPinger advertises itself on eth0. Neighbor discovery is Layer 2; some virtual switches filter LLDP frames.",
+            xalign=0,
+        )
+        hint.set_line_wrap(True)
+        hint.get_style_context().add_class("subtitle")
+        card.pack_start(hint, False, False, 0)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_size_request(-1, 220)
+        self.lldp_output = Gtk.TextView()
+        self.lldp_output.set_editable(False)
+        self.lldp_output.set_cursor_visible(False)
+        self.lldp_output.set_monospace(True)
+        self.lldp_output.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.lldp_output.get_style_context().add_class("terminal")
+        scroll.add(self.lldp_output)
+        card.pack_start(scroll, False, False, 0)
         return card
 
     def apply_network(self, mode: str) -> None:
@@ -346,8 +491,8 @@ class TinyPinger(Gtk.Window):
             return
         panel = PingPanel(target, self.remove_panel)
         self.panels.append(panel)
-        self.flow.add(panel)
-        self.flow.show_all()
+        self.ping_flow.add(panel)
+        self.ping_flow.show_all()
         panel.start()
         self.ping_message.set_text(f"Added {target}.")
 
@@ -363,6 +508,65 @@ class TinyPinger(Gtk.Window):
     def stop_all(self, *_args) -> None:
         for panel in self.panels:
             panel.stop()
+
+    def add_trace_from_entry(self, *_args) -> None:
+        try:
+            target = validate_target(self.trace_entry.get_text(), "Traceroute target")
+        except NetworkConfigError as exc:
+            self.trace_message.set_text(str(exc))
+            return
+        self.add_trace(target)
+        self.trace_entry.set_text("")
+
+    def add_gateway_trace(self, *_args) -> None:
+        if not self.current_gateway:
+            self.trace_message.set_text("No default gateway is configured yet.")
+            return
+        self.add_trace(self.current_gateway)
+
+    def add_trace(self, target: str) -> None:
+        if any(panel.target == target for panel in self.trace_panels):
+            self.trace_message.set_text(f"{target} already has a traceroute panel.")
+            return
+        panel = TracePanel(target, self.remove_trace_panel)
+        self.trace_panels.append(panel)
+        self.trace_flow.add(panel)
+        self.trace_flow.show_all()
+        panel.start()
+        self.trace_message.set_text(f"Tracing {target}.")
+
+    def remove_trace_panel(self, panel: TracePanel) -> None:
+        if panel in self.trace_panels:
+            self.trace_panels.remove(panel)
+        panel.destroy()
+
+    def set_lldp_output(self, text: str) -> bool:
+        self.lldp_output.get_buffer().set_text(text)
+        return False
+
+    def refresh_lldp_once(self) -> bool:
+        self.refresh_lldp()
+        return False
+
+    def refresh_lldp(self, *_args) -> None:
+        self.set_lldp_output("Reading LLDP identity and neighbors…")
+
+        def worker() -> None:
+            try:
+                result = subprocess.run(
+                    ["/usr/bin/sudo", "-n", "/usr/local/sbin/tinypinger-lldp", "status"],
+                    capture_output=True,
+                    text=True,
+                    timeout=12,
+                )
+                output = result.stdout or result.stderr or "No LLDP information was returned."
+                if result.returncode != 0:
+                    output = f"LLDP query failed (exit {result.returncode}).\n{output}"
+            except (OSError, subprocess.SubprocessError) as exc:
+                output = f"LLDP query failed: {exc}"
+            GLib.idle_add(self.set_lldp_output, output)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def toggle_fullscreen(self) -> None:
         if self.get_window() and self.get_window().get_state() & Gdk.WindowState.FULLSCREEN:

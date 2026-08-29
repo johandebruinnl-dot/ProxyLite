@@ -5,6 +5,8 @@
 - Add tinyPinger Live CD: a full-screen Debian/GTK protected-side test VM with
   DHCP-first networking, validated runtime static configuration, and multiple
   independent graphical ping terminals.
+- Add bounded graphical traceroute panels plus automatic LLDP advertisement,
+  local transmit statistics, and LLDP neighbor discovery on tinyPinger `eth0`.
 - Add reproducible tinyPinger ISO/source/checksum builds, CI coverage, tagged
   release assets, VMware Workstation deployment helper, and hypervisor network
   placement instructions.

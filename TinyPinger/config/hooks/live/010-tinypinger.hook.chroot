@@ -10,12 +10,14 @@ passwd --lock root
 chmod 0755 \
   /usr/local/bin/tinypinger-session \
   /usr/local/sbin/tinypinger-network \
+  /usr/local/sbin/tinypinger-lldp \
   /usr/local/lib/tinypinger/app.py
 chmod 0644 /usr/local/lib/tinypinger/core.py
-chmod 0440 /etc/sudoers.d/tinypinger-network
+chmod 0440 /etc/sudoers.d/tinypinger-network /etc/sudoers.d/tinypinger-lldp
 
 systemctl enable systemd-networkd.service
 systemctl enable systemd-resolved.service
+systemctl enable lldpd.service
 systemctl enable lightdm.service
 systemctl set-default graphical.target
 systemctl disable networking.service 2>/dev/null || true
