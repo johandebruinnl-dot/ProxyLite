@@ -9,29 +9,165 @@ const esc = (value) => String(value ?? "").replace(/[&<>'"]/g, (char) => ({"&":"
 const csv = (value) => String(value || "").split(",").map((item) => item.trim()).filter(Boolean);
 const uniqueId = () => `lab-net-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
+function ipv4ToInt(value) {
+  const parts = String(value || "").trim().split(".");
+  if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return null;
+  return parts.reduce((result, part) => ((result << 8) | Number(part)) >>> 0, 0);
+}
+
+function intToIpv4(value) {
+  const number = Number(value) >>> 0;
+  return [24, 16, 8, 0].map((shift) => (number >>> shift) & 255).join(".");
+}
+
+function subnetDetails(ip, prefixValue) {
+  const address = ipv4ToInt(ip);
+  const prefix = Number(prefixValue);
+  if (address === null || !Number.isInteger(prefix) || prefix < 1 || prefix > 30) return null;
+  const mask = (0xffffffff << (32 - prefix)) >>> 0;
+  const network = (address & mask) >>> 0;
+  const broadcast = (network | (~mask >>> 0)) >>> 0;
+  return {address, prefix, network, broadcast, first: network + 1, last: broadcast - 1};
+}
+
+function cidrDetails(value) {
+  const [ip, prefix, ...extra] = String(value || "").trim().split("/");
+  if (extra.length || prefix === undefined) return null;
+  return subnetDetails(ip, Number(prefix));
+}
+
+function deriveDhcpPool(gatewayIp, prefix) {
+  const subnet = subnetDetails(gatewayIp, prefix);
+  if (!subnet) return null;
+  const usableHosts = subnet.last - subnet.first + 1;
+  const preferredStart = usableHosts >= 200 ? subnet.network + 100 : subnet.first;
+  let start = preferredStart;
+  let end = Math.min(start + 99, subnet.last);
+  if (subnet.address >= start && subnet.address <= end) {
+    const hostsBefore = subnet.address - subnet.first;
+    const hostsAfter = subnet.last - subnet.address;
+    if (hostsAfter >= hostsBefore && subnet.address < subnet.last) {
+      start = subnet.address + 1;
+      end = Math.min(start + 99, subnet.last);
+    } else {
+      end = subnet.address - 1;
+      start = Math.max(subnet.first, end - 99);
+    }
+  }
+  if (start > end || start < subnet.first || end > subnet.last) return null;
+  return {start: intToIpv4(start), end: intToIpv4(end), subnet: `${intToIpv4(subnet.network)}/${subnet.prefix}`};
+}
+
+function examplePair(network) {
+  const real = subnetDetails(network?.gatewayIp, network?.prefix);
+  const alias = cidrDetails(network?.masqueradeCidr);
+  if (!real || !alias) return null;
+  const maxOffset = Math.min(real.last - real.network, alias.last - alias.network);
+  let offset = Math.min(40, maxOffset);
+  if (offset < 1) return null;
+  if (real.network + offset === real.address) offset = Math.min(offset + 1, maxOffset);
+  if (real.network + offset === real.address && offset > 1) offset -= 1;
+  return {
+    realHost: intToIpv4(real.network + offset),
+    aliasHost: intToIpv4(alias.network + offset),
+    realCidr: `${intToIpv4(real.network)}/${real.prefix}`,
+  };
+}
+
 function networkTemplate(item, index) {
   const dhcp = item.dhcp || {};
+  const derivedPool = deriveDhcpPool(item.gatewayIp, item.prefix);
+  const useStoredPool = Boolean(dhcp.enabled && dhcp.start && dhcp.end);
+  const poolStart = useStoredPool ? dhcp.start : derivedPool?.start || "";
+  const poolEnd = useStoredPool ? dhcp.end : derivedPool?.end || "";
   return `
-    <article class="subcard network-row" data-id="${esc(item.id)}">
+    <article class="subcard network-row" data-id="${esc(item.id)}" data-derived-start="${esc(derivedPool?.start || "")}" data-derived-end="${esc(derivedPool?.end || "")}">
       <div class="subcard-header">
         <div class="subcard-title"><span class="interface-tag">eth${index + 1}</span><strong>${esc(item.name || `Isolated network ${index + 1}`)}</strong></div>
         <button class="button danger remove-network" type="button" ${profile.isolatedNetworks.length === 1 ? "disabled" : ""}>Remove</button>
       </div>
       <div class="field-grid four">
         <label>Name<input class="network-name" value="${esc(item.name)}" autocomplete="off"></label>
-        <label>Gateway IP<input class="network-gateway" value="${esc(item.gatewayIp)}" inputmode="decimal"></label>
-        <label>Prefix<input class="network-prefix" type="number" min="1" max="30" value="${esc(item.prefix)}"></label>
-        <label>Masquerade network<input class="network-masquerade" value="${esc(item.masqueradeCidr)}" placeholder="172.31.10.0/24"></label>
+        <label>Gateway IP<span class="field-help">Assigned to proxy eth${index + 1}; isolated VMs use this as their default gateway.</span><input class="network-gateway" value="${esc(item.gatewayIp)}" inputmode="decimal"></label>
+        <label>Prefix<span class="field-help">Defines the real subnet shared by this proxy NIC and its private VMs.</span><input class="network-prefix" type="number" min="1" max="30" value="${esc(item.prefix)}"></label>
+        <label>Masquerade network<span class="field-help">Unique front-side alias CIDR. Do not configure these addresses on the VMs.</span><input class="network-masquerade" value="${esc(item.masqueradeCidr)}" placeholder="172.31.10.0/24"></label>
       </div>
       <div class="dhcp-panel">
-        <label class="inline-check"><input class="dhcp-enabled" type="checkbox" ${dhcp.enabled ? "checked" : ""}> Enable DHCP on eth${index + 1}</label>
+        <div class="dhcp-header">
+          <label class="inline-check"><input class="dhcp-enabled" type="checkbox" ${dhcp.enabled ? "checked" : ""}> Enable DHCP on eth${index + 1}</label>
+          <button class="button ghost dhcp-pool-action derive-dhcp" type="button">Recalculate pool from gateway</button>
+        </div>
+        <small class="dhcp-derived-note">${derivedPool ? `Gateway subnet ${esc(derivedPool.subnet)} suggests ${esc(derivedPool.start)} through ${esc(derivedPool.end)}.` : "Enter a valid gateway IP and prefix to calculate a DHCP pool."}</small>
         <div class="field-grid three dhcp-fields ${dhcp.enabled ? "" : "hidden"}">
-          <label>Pool start<input class="dhcp-start" value="${esc(dhcp.start)}" inputmode="decimal"></label>
-          <label>Pool end<input class="dhcp-end" value="${esc(dhcp.end)}" inputmode="decimal"></label>
+          <label>Pool start<input class="dhcp-start" value="${esc(poolStart)}" inputmode="decimal"></label>
+          <label>Pool end<input class="dhcp-end" value="${esc(poolEnd)}" inputmode="decimal"></label>
           <label>DNS servers <span class="optional">comma-separated</span><input class="dhcp-dns" value="${esc((dhcp.dnsServers || []).join(", "))}"></label>
         </div>
       </div>
     </article>`;
+}
+
+function syncDhcpPool(row, {force = false} = {}) {
+  const gateway = row.querySelector(".network-gateway").value.trim();
+  const prefix = Number(row.querySelector(".network-prefix").value);
+  const pool = deriveDhcpPool(gateway, prefix);
+  const startInput = row.querySelector(".dhcp-start");
+  const endInput = row.querySelector(".dhcp-end");
+  const previousStart = row.dataset.derivedStart || "";
+  const previousEnd = row.dataset.derivedEnd || "";
+  if (pool) {
+    if (force || !startInput.value.trim() || startInput.value.trim() === previousStart) startInput.value = pool.start;
+    if (force || !endInput.value.trim() || endInput.value.trim() === previousEnd) endInput.value = pool.end;
+    row.dataset.derivedStart = pool.start;
+    row.dataset.derivedEnd = pool.end;
+    row.querySelector(".dhcp-derived-note").textContent = `Gateway subnet ${pool.subnet} suggests ${pool.start} through ${pool.end}.`;
+  } else {
+    row.dataset.derivedStart = "";
+    row.dataset.derivedEnd = "";
+    row.querySelector(".dhcp-derived-note").textContent = "Enter a valid gateway IP and prefix to calculate a DHCP pool.";
+  }
+}
+
+function updateNetworkGuide(current) {
+  const network = current.isolatedNetworks[0];
+  if (!network) return;
+  const pair = examplePair(network);
+  const real = subnetDetails(network.gatewayIp, network.prefix);
+  const alias = cidrDetails(network.masqueradeCidr);
+  const externalAddress = current.external.mode === "static" && current.external.ip
+    ? `${current.external.ip}/${current.external.prefix}`
+    : "DHCP address on eth0";
+  const externalNextHop = current.external.mode === "static" && current.external.ip
+    ? current.external.ip
+    : "the reserved eth0 DHCP address";
+  const realHost = pair?.realHost || "set a valid gateway";
+  const aliasHost = pair?.aliasHost || "set a valid alias CIDR";
+  const realHostWithPrefix = pair ? `${pair.realHost}/${network.prefix}` : realHost;
+  const gatewayWithPrefix = network.gatewayIp ? `${network.gatewayIp}/${network.prefix}` : "set gateway and prefix";
+  const aliasCidr = alias ? `${intToIpv4(alias.network)}/${alias.prefix}` : network.masqueradeCidr || "set alias CIDR";
+
+  $("#guide-real-host-concept").textContent = realHostWithPrefix;
+  $("#guide-gateway-concept").textContent = network.gatewayIp || "gateway required";
+  $("#guide-interface-concept").textContent = "eth1";
+  $("#guide-alias-concept").textContent = aliasCidr;
+  $("#guide-client-alias").textContent = aliasHost;
+  $("#guide-route").textContent = `${aliasCidr} via ${externalNextHop}`;
+  $("#guide-external-address").textContent = externalAddress;
+  $("#guide-translation").textContent = `${aliasHost} → ${realHost}`;
+  $("#guide-isolated-interface").textContent = "eth1 · isolated gateway";
+  $("#guide-isolated-gateway").textContent = gatewayWithPrefix;
+  $("#guide-real-host").textContent = realHostWithPrefix;
+  $("#guide-vm-gateway").textContent = network.gatewayIp || "gateway required";
+  $("#guide-callout-alias").textContent = aliasHost;
+  $("#guide-callout-real").textContent = realHost;
+  $("#guide-packet-example").setAttribute("aria-label", `A production client routes ${aliasHost} through proxy eth0 at ${externalAddress}. The proxy maps it to ${realHost} behind eth1, whose gateway is ${network.gatewayIp || "not set"}.`);
+
+  $("#guide-branch-source").textContent = current.external.mode === "static" && current.external.ip ? externalAddress : "One production connection · eth0 DHCP";
+  $("#guide-branch-lines").style.setProperty("--branch-count", String(current.isolatedNetworks.length));
+  $("#guide-branch-lines").innerHTML = current.isolatedNetworks.map(() => "<span></span>").join("");
+  $("#guide-branch-targets").innerHTML = current.isolatedNetworks.map((item, index) => `
+    <article><span>eth${index + 1} · ${esc(item.name || `private switch ${index + 1}`)}</span><strong>Gateway ${esc(item.gatewayIp || "required")}/${esc(item.prefix || "?")}</strong><small>Alias ${esc(item.masqueradeCidr || "required")}</small></article>`).join("");
+  $("#guide-branch-diagram").setAttribute("aria-label", `Proxy eth0 branches to ${current.isolatedNetworks.length} separate isolated network${current.isolatedNetworks.length === 1 ? "" : "s"}: ${current.isolatedNetworks.map((item, index) => `eth${index + 1} ${item.gatewayIp}/${item.prefix}, alias ${item.masqueradeCidr}`).join("; ")}.`);
 }
 
 function pinholeTemplate(item, index) {
@@ -116,6 +252,7 @@ function refreshSummary() {
   $("#summary-external").textContent = current.external.mode === "dhcp" ? "DHCP on eth0" : `${current.external.ip || "unset"}/${current.external.prefix}`;
   $("#summary-networks").textContent = String(current.isolatedNetworks.length);
   $("#summary-pinholes").textContent = String(current.pinholes.length);
+  updateNetworkGuide(current);
 }
 
 function showMessages(selector, messages) {
@@ -189,7 +326,13 @@ $("#config-form").addEventListener("input", (event) => {
     $("#external-static").classList.toggle("hidden", event.target.value !== "static");
   }
   if (event.target.matches(".dhcp-enabled")) {
-    event.target.closest(".network-row").querySelector(".dhcp-fields").classList.toggle("hidden", !event.target.checked);
+    const row = event.target.closest(".network-row");
+    row.querySelector(".dhcp-fields").classList.toggle("hidden", !event.target.checked);
+    if (event.target.checked) syncDhcpPool(row, {force: true});
+  }
+  if (event.target.matches(".network-gateway, .network-prefix")) {
+    const row = event.target.closest(".network-row");
+    syncDhcpPool(row, {force: true});
   }
   if (event.target.matches(".network-name, .pinhole-name")) {
     const card = event.target.closest(".subcard");
@@ -203,15 +346,24 @@ $("#add-network").addEventListener("click", () => {
   const current = readProfile();
   if (current.isolatedNetworks.length >= 9) return notify("The appliance supports at most nine isolated vNICs.");
   const index = current.isolatedNetworks.length + 1;
+  const subnetOctet = index * 10;
   current.isolatedNetworks.push({
-    id: uniqueId(), name: `Isolated network ${index}`, gatewayIp: `172.20.${index}.1`, prefix: 24,
-    masqueradeCidr: `172.31.${index}.0/24`,
-    dhcp: {enabled: false, start: `172.20.${index}.100`, end: `172.20.${index}.199`, dnsServers: []},
+    id: uniqueId(), name: `Isolated network ${index}`, gatewayIp: `172.20.${subnetOctet}.1`, prefix: 24,
+    masqueradeCidr: `172.31.${subnetOctet}.0/24`,
+    dhcp: {enabled: false, start: `172.20.${subnetOctet}.100`, end: `172.20.${subnetOctet}.199`, dnsServers: []},
   });
   render(current);
 });
 
 $("#networks").addEventListener("click", (event) => {
+  const deriveButton = event.target.closest(".derive-dhcp");
+  if (deriveButton) {
+    syncDhcpPool(deriveButton.closest(".network-row"), {force: true});
+    refreshSummary();
+    scheduleValidation();
+    notify("DHCP pool recalculated from this network's gateway and prefix.");
+    return;
+  }
   const button = event.target.closest(".remove-network");
   if (!button) return;
   const current = readProfile();
@@ -330,7 +482,7 @@ function mappingRows(target, externalDefault, isolatedDefault, choices = []) {
     const input = choices?.length
       ? `<select class="deploy-isolated-network">${choices.map((value) => `<option value="${esc(value)}" ${value === defaultValue ? "selected" : ""}>${esc(value)}</option>`).join("")}</select>`
       : `<input class="deploy-isolated-network" value="${esc(defaultValue || "")}" placeholder="Isolated switch / bridge / port group">`;
-    rows.push(`<div class="network-map-row"><span class="mapping-role"><strong>eth${index + 1}</strong><br>Isolated</span><label>Hypervisor network${input}</label><label>Appliance network<input value="${esc(network.name)} · ${esc(network.gatewayIp)}/${esc(network.prefix)}" disabled></label></div>`);
+    rows.push(`<div class="network-map-row"><span class="mapping-role"><strong>eth${index + 1}</strong><br>Isolated</span><label>Private hypervisor switch${input}</label><label>Gateway and alias<input value="${esc(network.gatewayIp)}/${esc(network.prefix)} · alias ${esc(network.masqueradeCidr)}" disabled></label></div>`);
   });
   return `<div class="network-mapping">${rows.join("")}</div>`;
 }

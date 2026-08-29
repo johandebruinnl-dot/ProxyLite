@@ -41,6 +41,85 @@
 
     <div id="notice" class="notice hidden" role="status"></div>
 
+    <section class="card network-guide" aria-labelledby="network-guide-title">
+      <div class="guide-heading">
+        <div>
+          <p class="eyebrow">Understand the topology first</p>
+          <h2 id="network-guide-title">What the isolated side actually means</h2>
+          <p><code>eth0</code> faces a network that already exists. Every <code>eth1</code>–<code>eth9</code> faces a separate private virtual switch that you create for the protected VMs.</p>
+        </div>
+        <span class="guide-rule">Never connect an isolated switch to production</span>
+      </div>
+
+      <div class="address-concepts">
+        <article>
+          <span class="concept-number">1</span>
+          <div><strong>Real isolated subnet</strong><p>The VMs use real addresses such as <code id="guide-real-host-concept">172.20.10.40/24</code>. Only the proxy and VMs on that private switch can see this subnet.</p></div>
+        </article>
+        <article>
+          <span class="concept-number">2</span>
+          <div><strong>Gateway IP</strong><p><code id="guide-gateway-concept">172.20.10.1</code> belongs to the proxy’s <code id="guide-interface-concept">eth1</code>. Every VM on that switch uses it as its default gateway. Appliance DHCP supplies it automatically when enabled.</p></div>
+        </article>
+        <article>
+          <span class="concept-number">3</span>
+          <div><strong>Masquerade network</strong><p><code id="guide-alias-concept">172.31.10.0/24</code> is a front-side alias range—not a second VM subnet. A route sends it to <code>eth0</code>, then the proxy maps each host number to the real subnet.</p></div>
+        </article>
+      </div>
+
+      <div id="guide-packet-example" class="packet-example" role="img" aria-label="A production client routes masquerade address 172.31.10.40 through proxy eth0 at 10.20.0.25. The proxy maps it to real VM 172.20.10.40 behind eth1, whose gateway is 172.20.10.1.">
+        <div class="diagram-node production-node">
+          <span>Production client</span>
+          <strong>10.20.0.50</strong>
+          <small>Connects to alias <span id="guide-client-alias">172.31.10.40</span></small>
+        </div>
+        <div class="diagram-arrow">
+          <b>route</b>
+          <span id="guide-route">172.31.10.0/24 via 10.20.0.25</span>
+          <i aria-hidden="true">→</i>
+        </div>
+        <div class="proxy-node">
+          <div><span>eth0 · production</span><strong id="guide-external-address">10.20.0.25/24</strong></div>
+          <div class="translation"><b>NETMAP</b><span id="guide-translation">172.31.10.<em>40</em> → 172.20.10.<em>40</em></span></div>
+          <div><span id="guide-isolated-interface">eth1 · isolated gateway</span><strong id="guide-isolated-gateway">172.20.10.1/24</strong></div>
+        </div>
+        <div class="diagram-arrow short-arrow"><b>private vSwitch</b><i aria-hidden="true">→</i></div>
+        <div class="diagram-node isolated-node">
+          <span>Isolated VM</span>
+          <strong id="guide-real-host">172.20.10.40/24</strong>
+          <small>Default gateway <span id="guide-vm-gateway">172.20.10.1</span></small>
+        </div>
+      </div>
+
+      <div class="guide-callout">
+        <strong>The host number stays the same.</strong>
+        <span>Alias <code id="guide-callout-alias">172.31.10.<b>40</b></code> reaches real VM <code id="guide-callout-real">172.20.10.<b>40</b></code>. Do not assign the masquerade address to the VM. Add the route on the upstream router—or on one test client—to send the alias CIDR through the proxy’s <code>eth0</code> address.</span>
+      </div>
+
+      <div class="multi-network-guide">
+        <div>
+          <h3>Adding more isolated networks</h3>
+          <p>Each added row creates one more proxy NIC, one more private switch, one real subnet, and one unique alias subnet. VMs from different rows do not share a switch.</p>
+        </div>
+        <div id="guide-branch-diagram" class="branch-diagram" role="img" aria-label="Proxy eth0 branches to three separate isolated networks on eth1, eth2, and eth3.">
+          <div class="branch-source"><span>eth0</span><strong id="guide-branch-source">One production connection</strong></div>
+          <div id="guide-branch-lines" class="branch-lines" aria-hidden="true"><span></span><span></span><span></span></div>
+          <div id="guide-branch-targets" class="branch-targets">
+            <article><span>eth1 · private switch A</span><strong>Gateway 172.20.10.1</strong><small>Alias 172.31.10.0/24</small></article>
+            <article><span>eth2 · private switch B</span><strong>Gateway 172.20.20.1</strong><small>Alias 172.31.20.0/24</small></article>
+            <article><span>eth3 · private switch C</span><strong>Gateway 172.20.30.1</strong><small>Alias 172.31.30.0/24</small></article>
+          </div>
+        </div>
+        <p class="east-west-note"><strong>“Route between isolated vNICs” is separate.</strong> Leave it off when A, B, and C must remain mutually isolated. Turn it on only when VMs behind different proxy NICs should communicate through their real subnets.</p>
+      </div>
+
+      <div class="platform-switches">
+        <article><strong>Workstation</strong><span>Use a dedicated host-only/custom VMnet per row, such as VMnet1 and VMnet2. Disable VMware DHCP on any VMnet where appliance DHCP is enabled.</span></article>
+        <article><strong>Hyper-V</strong><span>Use one Private vSwitch per row. Use Internal only when the Windows host itself must join that isolated network.</span></article>
+        <article><strong>Proxmox</strong><span>Use a Linux bridge with no physical port, such as vmbr1 or vmbr2, for each isolated row.</span></article>
+        <article><strong>ESXi</strong><span>Use a port group on an isolated standard/distributed switch with no physical uplink.</span></article>
+      </div>
+    </section>
+
     <form id="config-form" novalidate>
       <section class="card section-card">
         <div class="section-heading">
@@ -95,7 +174,7 @@
           <div>
             <span class="step">03</span>
             <h2>Isolated networks</h2>
-            <p>NIC order matters: the first row maps to <code>eth1</code>, the second to <code>eth2</code>, and so on.</p>
+            <p>NIC order matters: the first row maps to <code>eth1</code>, the second to <code>eth2</code>, and so on. Attach every row to its own private hypervisor switch.</p>
           </div>
           <button id="add-network" class="button secondary" type="button">Add network</button>
         </div>

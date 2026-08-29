@@ -128,6 +128,40 @@ insecure certificate option only in a controlled lab.
 
 ## How routing works
 
+An isolated network is not another production VLAN. It is a private virtual
+switch with no physical uplink. Attach exactly two kinds of interfaces to it:
+the proxy's corresponding `ethN` adapter and the protected VM adapters that
+belong to that subnet.
+
+```mermaid
+flowchart LR
+    C["Production client<br/>10.20.0.50"] -->|"route 172.31.10.0/24<br/>via 10.20.0.25"| E0["Proxy eth0<br/>10.20.0.25/24"]
+    E0 -->|"NETMAP<br/>172.31.10.40 becomes 172.20.10.40"| E1["Proxy eth1<br/>gateway 172.20.10.1/24"]
+    E1 --> S1["Private virtual switch A"]
+    S1 --> V1["Isolated VM<br/>172.20.10.40/24<br/>gateway 172.20.10.1"]
+    E0 -->|"172.31.20.0/24 alias"| E2["Proxy eth2<br/>gateway 172.20.20.1/24"]
+    E2 --> S2["Private virtual switch B"]
+    S2 --> V2["Isolated VM<br/>172.20.20.60/24<br/>gateway 172.20.20.1"]
+```
+
+There are three different address concepts:
+
+1. **Real isolated subnet:** the actual addresses configured on the protected
+   VMs, such as `172.20.10.0/24`.
+2. **Gateway IP:** an address owned by the proxy's isolated NIC, such as
+   `172.20.10.1` on `eth1`. Every VM on that private switch uses it as its
+   default gateway. When appliance DHCP is enabled, it supplies this gateway.
+3. **Masquerade network:** a unique alias CIDR visible from the production
+   side, such as `172.31.10.0/24`. Do not assign these addresses to the isolated
+   VMs. An upstream route sends this CIDR to the proxy's `eth0` address, and the
+   proxy translates each host number to the real subnet.
+
+The host number remains the same: alias `172.31.10.40` maps to real VM
+`172.20.10.40`. A production router therefore needs a route equivalent to
+`172.31.10.0/24 via 10.20.0.25`. For a first test, the route can be installed
+on only one client; for normal use, put it on the upstream router so every
+authorized production client can find the alias network.
+
 The boot image creates a Linux network namespace named `VLAB`:
 
 | Component | Role |
@@ -146,6 +180,31 @@ external IP. The configurator prints suitable Windows and Linux route commands.
 A pinhole such as `10.10.0.80 -> 172.20.10.80` needs no extra client route when
 the access address is on the external subnet. It is whole-IP translation, not
 a TCP/UDP port forward. Restrict it with upstream firewall rules or ACLs.
+
+### Adding multiple isolated networks
+
+Every configurator row adds one appliance NIC and needs its own isolated
+hypervisor switch or port group:
+
+| Proxy NIC | Private switch | Real VM subnet / proxy gateway | Production-side alias |
+| --- | --- | --- | --- |
+| `eth1` | Isolated A | `172.20.10.0/24`, gateway `172.20.10.1` | `172.31.10.0/24` |
+| `eth2` | Isolated B | `172.20.20.0/24`, gateway `172.20.20.1` | `172.31.20.0/24` |
+| `eth3` | Isolated C | `172.20.30.0/24`, gateway `172.20.30.1` | `172.31.30.0/24` |
+
+Keep the real and alias CIDRs unique and non-overlapping. NIC order must match
+the configurator rows. Leave **Route between isolated vNICs** disabled when the
+networks must stay separated; enable it only when VMs on different isolated
+switches should exchange traffic through their real addresses.
+
+Platform equivalents for an isolated switch are:
+
+- VMware Workstation: a dedicated host-only/custom VMnet for each row. Disable
+  VMware's own DHCP on a VMnet if appliance DHCP will serve it.
+- Hyper-V: a Private vSwitch, or an Internal vSwitch when the Windows host must
+  also join the subnet.
+- Proxmox VE: a Linux bridge without a physical bridge port.
+- ESXi: a port group on a virtual switch with no physical uplink.
 
 ## Reconfigure or recover
 

@@ -43,12 +43,18 @@ class ServerTests(unittest.TestCase):
             data=data,
             headers={"Content-Type": content_type} if data is not None else {},
         )
-        return urllib.request.urlopen(request, timeout=3)
+        # Capability discovery starts short-lived PowerShell processes on Windows.
+        # Cold starts on developer machines can exceed three seconds even when the
+        # endpoint is healthy, so keep the integration-test timeout realistic.
+        return urllib.request.urlopen(request, timeout=15)
 
     def test_static_page_and_security_headers(self):
         with self.request("/") as response:
             body = response.read().decode()
             self.assertIn("Proxy Appliance Configurator", body)
+            self.assertIn("What the isolated side actually means", body)
+            self.assertIn("Do not assign the masquerade address to the VM", body)
+            self.assertIn('id="guide-branch-targets"', body)
             self.assertEqual(response.headers["X-Frame-Options"], "DENY")
             self.assertIn("default-src 'self'", response.headers["Content-Security-Policy"])
 
