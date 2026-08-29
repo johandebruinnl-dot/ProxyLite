@@ -10,23 +10,22 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Install build prerequisites
-        run: |
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates git live-build xorriso isolinux syslinux-common \
-            grub-efi-amd64-bin grub-pc-bin squashfs-tools python3
-
       - uses: actions/checkout@v5
 
-      - name: Test appliance configuration engine
-        run: python3 -m unittest discover -s ProxyAppliance/tests -p 'test_appliance.py' -v
-
-      - name: Build open appliance
-        working-directory: ProxyAppliance/appliance
+      - name: Test and build in privileged Debian Bookworm
         run: |
-          chmod +x build.sh auto/config config/hooks/live/*.hook.chroot
-          sudo ./build.sh
+          docker run --rm --privileged \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace/ProxyAppliance/appliance \
+            debian:bookworm sh -lc '
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                ca-certificates live-build xorriso isolinux syslinux-common \
+                grub-efi-amd64-bin grub-pc-bin squashfs-tools python3
+              python3 -m unittest discover -s ../tests -p "test_appliance.py" -v
+              chmod +x build.sh auto/config config/hooks/live/*.hook.chroot
+              ./build.sh
+            '
 
       - name: Verify the artifact is independent of vendor media
         working-directory: ProxyAppliance/appliance
