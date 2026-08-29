@@ -14,6 +14,11 @@ one production-facing interface, up to nine isolated interfaces, routed
 masquerade networks, and optional static IP mappings. A legacy third-party ISO
 can still be selected explicitly, but it is no longer required.
 
+The repository also contains **tinyPinger Live CD**, a graphical Debian Live
+test endpoint for the protected side of ProxyLite. It boots without a disk,
+tries DHCP, supports validated manual IPv4 configuration, and runs several
+independent ping panels at once.
+
 ## What the application does
 
 - Runs a local web console on `http://127.0.0.1:8787` and keeps configuration
@@ -82,10 +87,12 @@ Workstation 17: its BIOS menu automatically selected the appliance after three
 seconds, 1024 MB booted successfully, the generated VFD configured `eth0` and
 `eth1`, the firewall/NETMAP service reached its ready state, `eth0` obtained a
 VMware NAT lease, and the appliance responded to ICMP on that address. A 512 MB
-VM failed while unpacking the initramfs. This smoke test did not include a
-second protected VM behind `eth1`. The Proxmox and ESXi adapters have automated
-tests and generate reviewable scripts, but should first be exercised against a
-disposable lab host.
+VM failed while unpacking the initramfs. That smoke test did not include a
+second protected VM behind `eth1`. [tinyPinger](TinyPinger/README.md) is now the
+purpose-built protected test VM; its own VMware smoke-test result is recorded
+separately after its ISO workflow completes. The Proxmox and ESXi adapters have
+automated tests and generate reviewable scripts, but should first be exercised
+against a disposable lab host.
 
 The configurator refuses to overwrite an existing VM or deployment directory.
 Previewing a deployment or downloading its bundle does not modify a hypervisor.
@@ -127,14 +134,15 @@ its full path on the deployment page. A sample profile is available at
 | File | Local size | Why it is excluded | Correct distribution method |
 | --- | ---: | --- | --- |
 | `proxylite-appliance-amd64.iso` | build dependent | It is a reproducible binary assembled from the appliance source and Debian `main` packages. Keeping rebuilt ISO bytes out of Git avoids permanent binary history. | The tag workflow builds it and publishes it as a GitHub Release asset with checksums, package manifest, and source archive. |
+| `tinypinger-live-amd64.iso` | build dependent | It is a reproducible graphical Debian Live test endpoint, assembled entirely from this repository and Debian `main`. | The tinyPinger workflow and tagged release build it with checksums, package manifest, and source archive. |
 | Legacy `hvproxy.iso` | about 104 MiB | It contains third-party appliance software whose redistribution rights are not granted by this project's MIT license. It also exceeds GitHub's 100 MiB regular-Git file limit. | Optional compatibility media only; obtain it through a licensed source and keep it private. |
 | `config.vfd` | exactly 1.44 MB | A VFD is deployment-specific configuration. The supplied original was found to contain a reusable RSA private key and password hashes, so publishing it would clone credentials. | Generate a fresh VFD locally for each environment. Generated images lock local accounts and omit imported SSH key material. |
 | `ProxyApplianceConfigurator.exe` | about 9.5 MiB | It is a generated, Windows-specific binary. Committing rebuilt binaries makes every build permanently enlarge Git history and provides no useful source diff. | Build it with GitHub Actions and attach the EXE plus `SHA256SUMS.txt` to a GitHub Release. |
 
-The manual workflows build the Windows configurator and open appliance
-independently. Pushing a `v*` tag runs the combined release workflow, which
-builds both on clean operating-system runners and publishes immutable release
-assets. The Windows executable never embeds an ISO or VFD.
+The manual workflows build the Windows configurator, open appliance, and
+tinyPinger independently. Pushing a `v*` tag runs the combined release workflow,
+which builds all three on clean operating-system runners and publishes
+immutable release assets. The Windows executable never embeds an ISO or VFD.
 
 For a private single-folder build, the executable build script supports
 `-IncludeApplianceMedia`. Public releases keep the EXE and open ISO as separate
@@ -163,6 +171,15 @@ workflow:
 cd ProxyAppliance/appliance
 sudo apt-get install -y live-build xorriso isolinux syslinux-common \
   grub-efi-amd64-bin grub-pc-bin squashfs-tools
+sudo ./build.sh
+```
+
+Build and test tinyPinger the same way, or run the **Build tinyPinger ISO**
+workflow:
+
+```sh
+cd TinyPinger
+python3 -m unittest discover -s tests -v
 sudo ./build.sh
 ```
 

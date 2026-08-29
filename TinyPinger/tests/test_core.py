@@ -1,0 +1,79 @@
+from __future__ import annotations
+
+import importlib.util
+import ipaddress
+import sys
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CORE_PATH = ROOT / "config/includes.chroot/usr/local/lib/tinypinger/core.py"
+APP_PATH = ROOT / "config/includes.chroot/usr/local/lib/tinypinger/app.py"
+HELPER_PATH = ROOT / "config/includes.chroot/usr/local/sbin/tinypinger-network"
+
+spec = importlib.util.spec_from_file_location("tinypinger_core", CORE_PATH)
+assert spec and spec.loader
+core = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = core
+spec.loader.exec_module(core)
+
+
+class ValidationTests(unittest.TestCase):
+    def test_static_config_accepts_proxylite_example(self) -> None:
+        result = core.validate_static("172.20.10.40", "24", "172.20.10.1", "1.1.1.1, 9.9.9.9")
+        self.assertEqual(result.address, ipaddress.ip_address("172.20.10.40"))
+        self.assertEqual(result.prefix, 24)
+        self.assertEqual(len(result.dns_servers), 2)
+
+    def test_static_config_rejects_gateway_outside_subnet(self) -> None:
+        with self.assertRaisesRegex(core.NetworkConfigError, "inside"):
+            core.validate_static("172.20.10.40", 24, "192.168.1.1")
+
+    def test_static_config_rejects_network_and_broadcast(self) -> None:
+        for address in ("172.20.10.0", "172.20.10.255"):
+            with self.subTest(address=address), self.assertRaises(core.NetworkConfigError):
+                core.validate_static(address, 24, "172.20.10.1")
+
+    def test_target_is_ipv4_only(self) -> None:
+        self.assertEqual(core.validate_target(" 8.8.8.8 "), "8.8.8.8")
+        for invalid in ("example.com", "::1", "8.8.8.8; reboot"):
+            with self.subTest(invalid=invalid), self.assertRaises(core.NetworkConfigError):
+                core.validate_target(invalid)
+
+
+class RenderingTests(unittest.TestCase):
+    def test_dhcp_is_ipv4_and_eth0_only(self) -> None:
+        rendered = core.render_dhcp()
+        self.assertIn("Name=eth0", rendered)
+        self.assertIn("DHCP=ipv4", rendered)
+        self.assertIn("IPv6AcceptRA=no", rendered)
+
+    def test_static_rendering_has_validated_values(self) -> None:
+        config = core.validate_static("10.50.0.20", 24, "10.50.0.1", "10.50.0.53")
+        rendered = core.render_static(config)
+        self.assertIn("Address=10.50.0.20/24", rendered)
+        self.assertIn("Gateway=10.50.0.1", rendered)
+        self.assertIn("DNS=10.50.0.53", rendered)
+
+
+class ApplianceSourceTests(unittest.TestCase):
+    def test_gui_spawns_ping_without_a_shell(self) -> None:
+        source = APP_PATH.read_text(encoding="utf-8")
+        self.assertIn('["/usr/bin/ping", "-n", "-W", "1", self.target]', source)
+        self.assertNotIn("shell=True", source)
+
+    def test_helper_is_fixed_to_eth0_network_file(self) -> None:
+        source = HELPER_PATH.read_text(encoding="utf-8")
+        self.assertIn('Path("/etc/systemd/network/20-tinypinger.network")', source)
+        self.assertIn('["/usr/bin/networkctl", "reconfigure", "eth0"]', source)
+        self.assertNotIn("shell=True", source)
+
+    def test_live_build_has_graphical_autologin_components(self) -> None:
+        packages = (ROOT / "config/package-lists/tinypinger.list.chroot").read_text(encoding="utf-8")
+        for package in ("lightdm", "openbox", "python3-gi", "gir1.2-gtk-3.0", "iputils-ping"):
+            self.assertIn(package, packages)
+
+
+if __name__ == "__main__":
+    unittest.main()

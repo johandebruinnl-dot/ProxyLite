@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=tinyPinger
+Comment=Graphical multi-target network probe
+Exec=/usr/local/bin/tinypinger-session
+Type=Application
+DesktopNames=tinyPinger

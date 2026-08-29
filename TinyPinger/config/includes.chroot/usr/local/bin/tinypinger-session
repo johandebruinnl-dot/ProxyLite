@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+xset s off
+xset -dpms
+xset s noblank
+openbox --sm-disable &
+exec /usr/bin/python3 /usr/local/lib/tinypinger/app.py

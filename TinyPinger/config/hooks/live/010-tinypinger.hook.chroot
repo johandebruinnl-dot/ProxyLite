@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+
+if ! id tinypinger >/dev/null 2>&1; then
+  useradd --create-home --shell /bin/bash --groups video,input,netdev tinypinger
+fi
+passwd --lock tinypinger
+passwd --lock root
+
+chmod 0755 \
+  /usr/local/bin/tinypinger-session \
+  /usr/local/sbin/tinypinger-network \
+  /usr/local/lib/tinypinger/app.py
+chmod 0644 /usr/local/lib/tinypinger/core.py
+chmod 0440 /etc/sudoers.d/tinypinger-network
+
+systemctl enable systemd-networkd.service
+systemctl enable systemd-resolved.service
+systemctl enable lightdm.service
+systemctl set-default graphical.target
+systemctl disable networking.service 2>/dev/null || true
+ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+
+# Each live boot receives a fresh machine identity and DHCP client identity.
+: > /etc/machine-id
+rm -f /var/lib/dbus/machine-id
+
+mkdir -p /usr/share/doc/tinypinger
+dpkg-query -W -f='${Package}\t${Version}\t${Architecture}\n' \
+  | sort > /usr/share/doc/tinypinger/package-manifest.tsv
+find /usr/share/doc -mindepth 2 -maxdepth 2 -type f \
+  \( -iname 'copyright' -o -iname 'copying*' -o -iname 'license*' \) \
+  | sort > /usr/share/doc/tinypinger/license-files.txt

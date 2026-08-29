@@ -68,8 +68,31 @@ jobs:
           name: appliance-release
           path: ProxyAppliance/appliance/output/
 
+  tinypinger:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test and build in privileged Debian Bookworm
+        run: |
+          docker run --rm --privileged \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace/TinyPinger \
+            debian:bookworm sh -lc '
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                ca-certificates live-build xorriso isolinux syslinux-common \
+                grub-efi-amd64-bin grub-pc-bin squashfs-tools python3
+              python3 -m unittest discover -s tests -v
+              chmod +x build.sh auto/config config/hooks/live/*.hook.chroot
+              ./build.sh
+            '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tinypinger-release
+          path: TinyPinger/output/
+
   publish:
-    needs: [windows, appliance]
+    needs: [windows, appliance, tinypinger]
     runs-on: ubuntu-latest
     permissions:
       contents: write

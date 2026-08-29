@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+
+lb config noauto \
+  --mode debian \
+  --distribution bookworm \
+  --architectures amd64 \
+  --binary-images iso-hybrid \
+  --bootloaders "syslinux grub-efi" \
+  --debian-installer none \
+  --archive-areas main \
+  --apt-recommends false \
+  --security true \
+  --updates true \
+  --checksums sha256 \
+  --iso-application "tinyPinger Live CD" \
+  --iso-publisher "ProxyLite contributors" \
+  --iso-volume "TINYPINGER" \
+  --image-name tinypinger-live-amd64 \
+  --bootappend-live "boot=live components hostname=tinypinger username=tinypinger net.ifnames=0 biosdevname=0 ipv6.disable=1 quiet" \
+  "${@}"

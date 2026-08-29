@@ -1,0 +1,46 @@
+name: Build tinyPinger ISO
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Test and build in privileged Debian Bookworm
+        run: |
+          docker run --rm --privileged \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace/TinyPinger \
+            debian:bookworm sh -lc '
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                ca-certificates live-build xorriso isolinux syslinux-common \
+                grub-efi-amd64-bin grub-pc-bin squashfs-tools python3
+              python3 -m unittest discover -s tests -v
+              python3 -m py_compile \
+                config/includes.chroot/usr/local/lib/tinypinger/core.py \
+                config/includes.chroot/usr/local/lib/tinypinger/app.py \
+                config/includes.chroot/usr/local/sbin/tinypinger-network
+              chmod +x build.sh auto/config config/hooks/live/*.hook.chroot
+              ./build.sh
+            '
+
+      - name: Verify tinyPinger artifacts
+        working-directory: TinyPinger
+        run: |
+          test -s output/tinypinger-live-amd64.iso
+          test -s output/tinypinger-source.tar.gz
+          test -s output/SHA256SUMS.txt
+          test -s output/PACKAGES.tsv
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tinyPinger-live-amd64
+          path: TinyPinger/output/
+          if-no-files-found: error

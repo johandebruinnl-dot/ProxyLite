@@ -1,0 +1,70 @@
+#!/usr/bin/python3
+"""Restricted network configuration helper for the tinyPinger GUI."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, "/usr/local/lib/tinypinger")
+from core import NetworkConfigError, render_dhcp, render_static, validate_static  # noqa: E402
+
+
+NETWORK_FILE = Path("/etc/systemd/network/20-tinypinger.network")
+
+
+def write_atomic(contents: str) -> None:
+    NETWORK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(prefix=".20-tinypinger.", dir=NETWORK_FILE.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(contents)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, NETWORK_FILE)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def apply(contents: str) -> None:
+    write_atomic(contents)
+    subprocess.run(["/usr/bin/networkctl", "reload"], check=True, timeout=15)
+    subprocess.run(["/usr/bin/networkctl", "reconfigure", "eth0"], check=True, timeout=30)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Apply a validated tinyPinger eth0 configuration")
+    subparsers = parser.add_subparsers(dest="mode", required=True)
+    subparsers.add_parser("dhcp")
+    static = subparsers.add_parser("static")
+    static.add_argument("address")
+    static.add_argument("prefix")
+    static.add_argument("gateway")
+    static.add_argument("dns", nargs="?", default="")
+    args = parser.parse_args()
+
+    if os.geteuid() != 0:
+        print(json.dumps({"success": False, "error": "The network helper must run as root."}))
+        return 1
+    try:
+        if args.mode == "dhcp":
+            apply(render_dhcp())
+        else:
+            config = validate_static(args.address, args.prefix, args.gateway, args.dns)
+            apply(render_static(config))
+    except (NetworkConfigError, OSError, subprocess.SubprocessError) as exc:
+        print(json.dumps({"success": False, "error": str(exc)}))
+        return 2
+    print(json.dumps({"success": True, "mode": args.mode}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

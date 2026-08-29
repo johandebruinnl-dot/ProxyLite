@@ -2,6 +2,12 @@
 
 ## 0.3.0 - 2026-08-29
 
+- Add tinyPinger Live CD: a full-screen Debian/GTK protected-side test VM with
+  DHCP-first networking, validated runtime static configuration, and multiple
+  independent graphical ping terminals.
+- Add reproducible tinyPinger ISO/source/checksum builds, CI coverage, tagged
+  release assets, VMware Workstation deployment helper, and hypervisor network
+  placement instructions.
 - Add the fully open ProxyLite Debian Live appliance source and reproducible ISO
   build.
 - Apply generated VFD settings at boot with systemd-networkd, dnsmasq, iptables
