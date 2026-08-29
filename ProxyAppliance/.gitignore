@@ -9,6 +9,7 @@ dist/
 # Vendor appliance media and configurations may contain proprietary code,
 # private keys, or password hashes. Obtain them separately and keep them local.
 hvproxy.iso
+proxylite-appliance*.iso
 config.vfd
 *.vfd
 *.flp

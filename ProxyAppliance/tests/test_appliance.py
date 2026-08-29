@@ -20,6 +20,15 @@ from configurator.proxy_config import DEFAULT_PROFILE, build_config_xml  # noqa:
 
 
 class OpenApplianceTests(unittest.TestCase):
+    def test_bootloaders_autostart_default_entry(self):
+        bootloaders = ROOT / "appliance" / "config" / "bootloaders"
+        isolinux = (bootloaders / "isolinux" / "isolinux.cfg").read_text(encoding="utf-8")
+        grub = (bootloaders / "grub-pc" / "config.cfg").read_text(encoding="utf-8")
+        self.assertIn("default vesamenu.c32", isolinux)
+        self.assertRegex(isolinux, r"(?m)^timeout 30$")
+        self.assertRegex(grub, r"(?m)^set default=0$")
+        self.assertRegex(grub, r"(?m)^set timeout=3$")
+
     def test_default_config_parses_and_builds_networkd(self):
         config = appliance.parse_config_bytes(build_config_xml(DEFAULT_PROFILE))
         self.assertTrue(config.external.dhcp)
