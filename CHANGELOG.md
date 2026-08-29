@@ -12,6 +12,9 @@
   Windows configurator, checksums, package manifest, and appliance source.
 - Prefer the open appliance ISO while retaining explicit legacy ISO
   compatibility.
+- Autostart the default BIOS and UEFI boot entries after three seconds and
+  verify the open ISO, generated VFD, NAT lease, firewall service, and ICMP in
+  a VMware Workstation smoke test.
 
 ## 0.2.0 - 2026-08-28
 

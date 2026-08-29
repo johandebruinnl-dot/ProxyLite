@@ -77,9 +77,13 @@ multiple-network examples and platform-specific virtual-switch instructions.
 | Proxmox VE | Uploads a private deployment directory and creates a SeaBIOS/e1000 VM with `qm` | Key-based SSH and `scp` |
 | VMware ESXi/vCenter | Uploads media to a datastore and creates BIOS, CD, floppy, and E1000 devices with `govc` | `govc` and a scoped deployment account |
 
-Allocate at least 1 GB RAM. VMware Workstation 17 was tested end to end: 512 MB
-failed while unpacking the initramfs, while 1024 MB booted, obtained DHCP on
-`eth0`, and responded to ICMP. The Proxmox and ESXi adapters have automated
+Allocate at least 1 GB RAM. The open-source ISO was tested end to end on VMware
+Workstation 17: its BIOS menu automatically selected the appliance after three
+seconds, 1024 MB booted successfully, the generated VFD configured `eth0` and
+`eth1`, the firewall/NETMAP service reached its ready state, `eth0` obtained a
+VMware NAT lease, and the appliance responded to ICMP on that address. A 512 MB
+VM failed while unpacking the initramfs. This smoke test did not include a
+second protected VM behind `eth1`. The Proxmox and ESXi adapters have automated
 tests and generate reviewable scripts, but should first be exercised against a
 disposable lab host.
 
