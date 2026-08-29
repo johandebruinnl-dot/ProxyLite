@@ -14,10 +14,16 @@ private keys, production addresses, deployment logs, or configuration images.
   command-line tools; they are not written into JSON profiles or bundles.
 - Generated VFDs lock appliance accounts and omit the reusable SSH material
   found in the original configuration image.
+- The open appliance installs no SSH or web management service, masks console
+  login services, and has no default password. Configuration status is written
+  to the VM console and volatile systemd journal.
+- The open ISO build accepts packages only from Debian `main` and publishes its
+  exact package, license-file, source, and SHA-256 manifests.
 - A pinhole maps an entire IP address. Apply upstream firewall policy before
   exposing it to an untrusted network.
-- Treat vendor ISO/VFD files and all VM deployment artifacts as sensitive local
-  files. They are intentionally excluded from Git.
+- Treat every VFD and VM deployment bundle as sensitive because it describes
+  internal networks. Legacy vendor ISO/VFD files remain private and excluded
+  from Git; verify public open-ISO release checksums before deployment.
 
 Supported releases receive security fixes on the latest revision of the
 default branch.

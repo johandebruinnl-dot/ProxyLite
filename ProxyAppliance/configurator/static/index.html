@@ -33,7 +33,7 @@
       <div class="topology" aria-label="Network topology">
         <div class="node outside">Production<br><small>eth0</small></div>
         <div class="connection"><span></span><b>NAT</b><span></span></div>
-        <div class="node appliance">Proxy<br><small>VLAB namespace</small></div>
+        <div class="node appliance">Proxy<br><small>stateful routing firewall</small></div>
         <div class="connection"><span></span><b>route</b><span></span></div>
         <div class="node inside">Isolated<br><small>eth1–eth9</small></div>
       </div>
@@ -230,7 +230,7 @@
         <div>
           <span class="step">06</span>
           <h2>Deploy appliance VM</h2>
-          <p>Build an auditable bundle or create and start the VM directly. Existing VMs and directories are never overwritten.</p>
+          <p>Build an auditable bundle or create and start the VM directly with the open ProxyLite ISO. Existing VMs and directories are never overwritten; a legacy ISO can still be selected explicitly.</p>
         </div>
         <button id="refresh-capabilities" class="button ghost" type="button">Refresh prerequisites</button>
       </div>
@@ -252,7 +252,7 @@
           <input id="deploy-memory" type="number" min="1024" max="4096" value="1024">
         </label>
         <label class="wide">Appliance ISO path
-          <input id="deploy-iso" placeholder="Automatically uses hvproxy.iso beside the executable">
+          <input id="deploy-iso" placeholder="Automatically uses proxylite-appliance-amd64.iso beside the executable">
         </label>
       </div>
 
@@ -279,7 +279,7 @@
     <section class="card deploy-card">
       <p class="eyebrow">Deployment checklist</p>
       <ol>
-        <li>Create a small Generation 1 VM (Hyper-V) or BIOS-compatible VM and attach <code>hvproxy.iso</code> as its boot media.</li>
+        <li>Create a small Generation 1 VM (Hyper-V) or BIOS-compatible VM and attach <code>proxylite-appliance.iso</code> as its boot media.</li>
         <li>Add NICs in this exact order: external switch first, then one isolated/private switch for every row above.</li>
         <li>Attach the downloaded <code>config.vfd</code> as the VM’s virtual floppy. Disable Secure Boot if the hypervisor requires it.</li>
         <li>Boot the appliance and set each isolated VM’s gateway to the corresponding proxy gateway IP.</li>

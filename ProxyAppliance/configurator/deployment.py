@@ -17,6 +17,10 @@ from typing import Any, Callable
 from .proxy_config import build_config_image, validate_profile
 
 
+APPLIANCE_ISO_NAME = "proxylite-appliance.iso"
+APPLIANCE_ISO_CANDIDATES = ("proxylite-appliance-amd64.iso", APPLIANCE_ISO_NAME)
+
+
 class DeploymentError(RuntimeError):
     def __init__(self, errors: list[str], details: list[str] | None = None):
         self.errors = errors
@@ -52,7 +56,8 @@ def find_executable(name: str, extra: list[Path] | None = None) -> Path | None:
 
 def find_iso(explicit: str | None = None) -> Path:
     candidates = [Path(explicit).expanduser()] if explicit else []
-    candidates.extend([application_root() / "hvproxy.iso", Path.cwd() / "hvproxy.iso"])
+    for root in (application_root(), Path.cwd()):
+        candidates.extend(root / name for name in APPLIANCE_ISO_CANDIDATES)
     for candidate in candidates:
         try:
             resolved = candidate.resolve()
@@ -60,7 +65,7 @@ def find_iso(explicit: str | None = None) -> Path:
             continue
         if resolved.is_file() and resolved.suffix.lower() == ".iso":
             return resolved
-    raise DeploymentError(["hvproxy.iso was not found. Put it next to the configurator executable or select its full path."])
+    raise DeploymentError(["ProxyLite appliance ISO was not found. Put proxylite-appliance-amd64.iso next to the configurator executable or select its full path."])
 
 
 def _run(command: list[str], *, env: dict[str, str] | None = None, timeout: int = 120) -> subprocess.CompletedProcess[str]:
@@ -239,7 +244,7 @@ def workstation_vmx(profile: dict[str, Any], deployment: dict[str, Any]) -> str:
         'floppy0.startConnected = "TRUE"',
         'ide1:0.present = "TRUE"',
         'ide1:0.deviceType = "cdrom-image"',
-        'ide1:0.fileName = "hvproxy.iso"',
+        f'ide1:0.fileName = "{APPLIANCE_ISO_NAME}"',
         'ide1:0.startConnected = "TRUE"',
         'bios.bootOrder = "cdrom,floppy"',
         'bios.bootDelay = "2000"',
@@ -277,7 +282,7 @@ def hyperv_script(profile: dict[str, Any], deployment: dict[str, Any], media_dir
     external = _network_name(deployment.get("externalNetwork"), "External Hyper-V switch")
     isolated = _isolated_targets(profile, deployment, "isolatedNetworks")
     root = str(deployment.get("outputDirectory") or media_dir)
-    iso = str(Path(media_dir) / "hvproxy.iso")
+    iso = str(Path(media_dir) / APPLIANCE_ISO_NAME)
     vfd = str(Path(media_dir) / "config.vfd")
     additions = "\n".join(
         f"Add-VMNetworkAdapter -VMName $vmName -SwitchName {_ps_quote(network)} -Name {_ps_quote(f'eth{index} - isolated')}"
@@ -323,7 +328,7 @@ def proxmox_script(profile: dict[str, Any], deployment: dict[str, Any]) -> str:
     net_args = [f"--net0 {_sh_quote(f'e1000,bridge={external}')}" ]
     net_args.extend(f"--net{index} {_sh_quote(f'e1000,bridge={bridge}')}" for index, bridge in enumerate(isolated, 1))
     slug = re.sub(r"[^A-Za-z0-9_.-]", "-", name)
-    iso_name = f"{slug}-{vmid}-hvproxy.iso"
+    iso_name = f"{slug}-{vmid}-proxylite-appliance.iso"
     vfd_path = f"/var/lib/vz/images/{vmid}/config.vfd"
     return f"""#!/bin/sh
 set -eu
@@ -333,10 +338,10 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ISO_DEST={_sh_quote('/var/lib/vz/template/iso/' + iso_name)}
 VFD_DEST={_sh_quote(vfd_path)}
 if qm status "$VMID" >/dev/null 2>&1; then echo "VMID $VMID already exists; refusing to overwrite it." >&2; exit 1; fi
-test -f "$SCRIPT_DIR/hvproxy.iso"
+test -f "$SCRIPT_DIR/{APPLIANCE_ISO_NAME}"
 test -f "$SCRIPT_DIR/config.vfd"
 mkdir -p /var/lib/vz/template/iso "/var/lib/vz/images/$VMID"
-install -m 0644 "$SCRIPT_DIR/hvproxy.iso" "$ISO_DEST"
+install -m 0644 "$SCRIPT_DIR/{APPLIANCE_ISO_NAME}" "$ISO_DEST"
 install -m 0644 "$SCRIPT_DIR/config.vfd" "$VFD_DEST"
 qm create "$VMID" --name "$VM_NAME" --memory {memory} --cores 1 --ostype l26 --bios seabios {' '.join(net_args)}
 qm set "$VMID" --ide2 {_sh_quote('local:iso/' + iso_name + ',media=cdrom')}
@@ -356,7 +361,7 @@ def esxi_commands(profile: dict[str, Any], deployment: dict[str, Any]) -> list[l
     remote_dir = re.sub(r"[^A-Za-z0-9_.-]", "-", name)
     commands = [
         ["datastore.mkdir", "-p", "-ds", datastore, remote_dir],
-        ["datastore.upload", "-ds", datastore, "hvproxy.iso", f"{remote_dir}/hvproxy.iso"],
+        ["datastore.upload", "-ds", datastore, APPLIANCE_ISO_NAME, f"{remote_dir}/{APPLIANCE_ISO_NAME}"],
         ["datastore.upload", "-ds", datastore, "config.vfd", f"{remote_dir}/config.vfd"],
         ["vm.create", "-on=false", f"-m={memory}", "-c=1", "-g=otherLinux64Guest", "-firmware=bios", f"-ds={datastore}", f"-net={external}", "-net.adapter=e1000", name],
     ]
@@ -364,7 +369,7 @@ def esxi_commands(profile: dict[str, Any], deployment: dict[str, Any]) -> list[l
         commands.append(["vm.network.add", f"-net={network}", "-net.adapter=e1000", f"-vm={name}"])
     commands.extend([
         ["device.cdrom.add", f"-vm={name}"],
-        ["device.cdrom.insert", f"-vm={name}", f"-ds={datastore}", f"{remote_dir}/hvproxy.iso"],
+        ["device.cdrom.insert", f"-vm={name}", f"-ds={datastore}", f"{remote_dir}/{APPLIANCE_ISO_NAME}"],
         ["device.floppy.add", f"-vm={name}"],
         ["device.floppy.insert", f"-vm={name}", f"-ds={datastore}", f"{remote_dir}/config.vfd"],
         ["device.boot", f"-vm={name}", "-order=cdrom,floppy,ethernet"],
@@ -454,7 +459,7 @@ def rollback_instructions(target: str, name: str, deployment: dict[str, Any]) ->
 
 def _write_media(directory: Path, profile: dict[str, Any], iso: Path) -> None:
     directory.mkdir(parents=True, exist_ok=False)
-    shutil.copy2(iso, directory / "hvproxy.iso")
+    shutil.copy2(iso, directory / APPLIANCE_ISO_NAME)
     (directory / "config.vfd").write_bytes(build_config_image(profile))
 
 
@@ -551,12 +556,12 @@ def deploy_proxmox(profile: dict[str, Any], deployment: dict[str, Any], iso: Pat
     remote_dir = f"/tmp/proxy-appliance-{re.sub(r'[^A-Za-z0-9_.-]', '-', name)}-{int(time.time())}"
     with tempfile.TemporaryDirectory(prefix="proxy-appliance-proxmox-") as temp:
         root = Path(temp)
-        shutil.copy2(iso, root / "hvproxy.iso")
+        shutil.copy2(iso, root / APPLIANCE_ISO_NAME)
         (root / "config.vfd").write_bytes(build_config_image(profile))
         script = root / "deploy-proxmox.sh"
         script.write_text(proxmox_script(profile, deployment), encoding="utf-8", newline="\n")
         _run([capabilities["ssh"], "-p", str(port), destination, "mkdir", "-p", remote_dir], timeout=30)
-        _run([capabilities["scp"], "-P", str(port), str(root / "hvproxy.iso"), str(root / "config.vfd"), str(script), f"{destination}:{remote_dir}/"], timeout=180)
+        _run([capabilities["scp"], "-P", str(port), str(root / APPLIANCE_ISO_NAME), str(root / "config.vfd"), str(script), f"{destination}:{remote_dir}/"], timeout=180)
         command = f"chmod 700 {_sh_quote(remote_dir + '/deploy-proxmox.sh')} && {_sh_quote(remote_dir + '/deploy-proxmox.sh')}"
         result = _run([capabilities["ssh"], "-p", str(port), destination, command], timeout=180)
     return {"success": True, "target": "proxmox", "remoteDirectory": remote_dir, "details": result.stdout.splitlines()}
@@ -585,13 +590,14 @@ def deploy_esxi(profile: dict[str, Any], deployment: dict[str, Any], iso: Path) 
         raise DeploymentError([f"VM '{name}' already exists; refusing to overwrite it."])
     with tempfile.TemporaryDirectory(prefix="proxy-appliance-esxi-") as temp:
         root = Path(temp)
-        shutil.copy2(iso, root / "hvproxy.iso")
+        shutil.copy2(iso, root / APPLIANCE_ISO_NAME)
         (root / "config.vfd").write_bytes(build_config_image(profile))
         details: list[str] = []
         for command in esxi_commands(profile, deployment):
             expanded = [str(govc), *command]
             if command[0] == "datastore.upload":
-                expanded[expanded.index("hvproxy.iso") if "hvproxy.iso" in expanded else expanded.index("config.vfd")] = str(root / ("hvproxy.iso" if "hvproxy.iso" in command else "config.vfd"))
+                media_name = APPLIANCE_ISO_NAME if APPLIANCE_ISO_NAME in command else "config.vfd"
+                expanded[expanded.index(media_name)] = str(root / media_name)
             result = _run(expanded, env=env, timeout=180)
             details.extend(line for line in result.stdout.splitlines() if line.strip())
     return {"success": True, "target": "esxi", "details": details}

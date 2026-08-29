@@ -1,5 +1,20 @@
 # Appliance research notes
 
+## Open replacement status
+
+The repository now contains a clean ProxyLite Open Appliance implementation
+under [`appliance/`](appliance/). It is a Debian Live system assembled from
+Debian `main` packages plus original repository code. It reads the same safe,
+generated settings-v2 VFD so all existing configurator profiles and all four
+hypervisor deployment adapters remain usable.
+
+The open implementation uses systemd-networkd for interfaces, dnsmasq for
+isolated DHCP, and iptables for stateful forwarding, whole-subnet NETMAP, and
+whole-IP pinholes. It does not copy any kernel, initramfs, script, key, account,
+or binary from the inspected legacy media. The rest of this document records
+the legacy compatibility research that informed externally visible behavior;
+it is not a description of files included in the open ISO.
+
 ## What is in the supplied files
 
 `hvproxy.iso` is a small bootable, diskless Linux appliance. Its ISO contains a

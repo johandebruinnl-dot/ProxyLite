@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+
+systemctl enable systemd-networkd.service
+systemctl enable systemd-resolved.service
+systemctl enable proxylite-appliance.service
+systemctl disable networking.service 2>/dev/null || true
+systemctl mask getty@.service serial-getty@.service
+ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+passwd -l root
+update-alternatives --set iptables /usr/sbin/iptables-legacy
+
+mkdir -p /usr/share/doc/proxylite
+dpkg-query -W -f='${Package}\t${Version}\t${Homepage}\n' > /usr/share/doc/proxylite/package-manifest.tsv
+find /usr/share/doc -maxdepth 2 -type f \( -name copyright -o -name COPYING -o -name LICENSE \) -print | sort > /usr/share/doc/proxylite/license-files.txt

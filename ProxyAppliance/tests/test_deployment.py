@@ -17,6 +17,7 @@ from configurator.deployment import (  # noqa: E402
     create_bundle,
     deployment_plan,
     esxi_commands,
+    find_iso,
     hyperv_script,
     proxmox_script,
     run_deployment,
@@ -55,7 +56,7 @@ class DeploymentTests(unittest.TestCase):
         vmx = workstation_vmx(self.profile(), self.settings("workstation"))
         self.assertIn('firmware = "bios"', vmx)
         self.assertIn('floppy0.fileName = "config.vfd"', vmx)
-        self.assertIn('ide1:0.fileName = "hvproxy.iso"', vmx)
+        self.assertIn('ide1:0.fileName = "proxylite-appliance.iso"', vmx)
         self.assertIn('ethernet0.connectionType = "nat"', vmx)
         self.assertIn('ethernet1.connectionType = "custom"', vmx)
         self.assertIn('ethernet1.vnet = "VMnet1"', vmx)
@@ -115,10 +116,36 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(name, "Lab Proxy 01-workstation.zip")
         with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
             names = bundle.namelist()
-            self.assertIn("Lab Proxy 01/hvproxy.iso", names)
+            self.assertIn("Lab Proxy 01/proxylite-appliance.iso", names)
             self.assertIn("Lab Proxy 01/config.vfd", names)
             self.assertIn("Lab Proxy 01/Lab Proxy 01.vmx", names)
             self.assertIn("Lab Proxy 01/deployment-plan.json", names)
+
+    def test_every_hypervisor_bundle_uses_open_appliance_media_name(self):
+        definitions = {
+            "workstation": "Lab Proxy 01/Lab Proxy 01.vmx",
+            "hyperv": "Lab Proxy 01/deploy-hyperv.ps1",
+            "proxmox": "Lab Proxy 01/deploy-proxmox.sh",
+            "esxi": "Lab Proxy 01/deploy-esxi.ps1",
+        }
+        for target, definition in definitions.items():
+            with self.subTest(target=target):
+                archive, _ = create_bundle(self.profile(), self.settings(target), str(self.iso_path))
+                with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                    names = bundle.namelist()
+                    self.assertIn("Lab Proxy 01/proxylite-appliance.iso", names)
+                    self.assertIn("Lab Proxy 01/config.vfd", names)
+                    self.assertIn(definition, names)
+
+    def test_open_iso_name_is_preferred_but_legacy_name_remains_supported(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            legacy = root / "hvproxy.iso"
+            legacy.write_bytes(b"legacy")
+            self.assertEqual(find_iso(str(legacy)), legacy.resolve())
+            open_iso = root / "proxylite-appliance-amd64.iso"
+            open_iso.write_bytes(b"open")
+            self.assertEqual(find_iso(str(open_iso)), open_iso.resolve())
 
 
 if __name__ == "__main__":

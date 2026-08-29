@@ -313,7 +313,7 @@ def _netmask(prefix: int) -> str:
 
 
 def build_config_xml(profile: dict[str, Any]) -> bytes:
-    """Build validated settings v2 XML accepted by the bundled appliance."""
+    """Build validated settings-v2 XML for ProxyLite and legacy compatibility."""
     result = validate_profile(profile)
     profile = result["profile"]
 

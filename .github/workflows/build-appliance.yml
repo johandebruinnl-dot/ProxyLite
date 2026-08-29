@@ -1,0 +1,44 @@
+name: Build open appliance ISO
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: debian:bookworm
+    steps:
+      - name: Install build prerequisites
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git live-build xorriso isolinux syslinux-common \
+            grub-efi-amd64-bin grub-pc-bin squashfs-tools python3
+
+      - uses: actions/checkout@v4
+
+      - name: Test appliance configuration engine
+        run: python3 -m unittest discover -s ProxyAppliance/tests -p 'test_appliance.py' -v
+
+      - name: Build open appliance
+        working-directory: ProxyAppliance/appliance
+        run: |
+          chmod +x build.sh auto/config config/hooks/live/*.hook.chroot
+          ./build.sh
+
+      - name: Verify the artifact is independent of vendor media
+        working-directory: ProxyAppliance/appliance
+        run: |
+          test -s output/proxylite-appliance-amd64.iso
+          test -s output/SHA256SUMS.txt
+          test -s output/PACKAGES.tsv
+          ! grep -R -i -E 'hvproxy\.iso|B1C041CE8D2829B6B796D64B6B8E0C97' output --exclude='*.iso'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProxyLite-open-appliance-amd64
+          path: ProxyAppliance/appliance/output/
+          if-no-files-found: error

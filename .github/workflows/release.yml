@@ -1,0 +1,88 @@
+name: Publish ProxyLite release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Verify configurator and appliance integration
+        run: |
+          python -m unittest discover -s ProxyAppliance/tests -v
+          node --check ProxyAppliance/configurator/static/app.js
+      - name: Build standalone configurator
+        working-directory: ProxyAppliance
+        shell: pwsh
+        run: .\build-executable.ps1
+      - name: Record SHA-256
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash .\ProxyAppliance\dist\ProxyApplianceConfigurator.exe -Algorithm SHA256).Hash
+          "$hash  ProxyApplianceConfigurator.exe" | Out-File .\ProxyAppliance\dist\SHA256SUMS-windows.txt -Encoding ascii
+      - name: Confirm the Windows artifact has no vendor media
+        shell: pwsh
+        run: |
+          $unexpected = @(
+            '.\ProxyAppliance\dist\hvproxy.iso',
+            '.\ProxyAppliance\dist\proxylite-appliance.iso',
+            '.\ProxyAppliance\dist\config.vfd'
+          ) | Where-Object { Test-Path -LiteralPath $_ }
+          if ($unexpected) { throw "Unexpected private media: $($unexpected -join ', ')" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: |
+            ProxyAppliance/dist/ProxyApplianceConfigurator.exe
+            ProxyAppliance/dist/SHA256SUMS-windows.txt
+
+  appliance:
+    runs-on: ubuntu-latest
+    container: debian:bookworm
+    steps:
+      - name: Install build prerequisites
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git live-build xorriso isolinux syslinux-common \
+            grub-efi-amd64-bin grub-pc-bin squashfs-tools
+      - uses: actions/checkout@v4
+      - name: Build open appliance ISO
+        working-directory: ProxyAppliance/appliance
+        run: |
+          chmod +x build.sh auto/config config/hooks/live/*.hook.chroot
+          ./build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appliance-release
+          path: ProxyAppliance/appliance/output/
+
+  publish:
+    needs: [windows, appliance]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Publish immutable release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --generate-notes \
+            --title "ProxyLite $GITHUB_REF_NAME" \
+            release-assets/*

@@ -1,0 +1,7 @@
+ProxyLite Open Network Appliance
+
+This diskless system is configured from /dev/fd0 at boot.
+Configuration status: systemctl status proxylite-appliance
+Boot log: journalctl -u proxylite-appliance
+
+No remote management service is installed.

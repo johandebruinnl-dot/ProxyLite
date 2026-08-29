@@ -1,0 +1,12 @@
+live-boot
+live-config
+linux-image-amd64
+systemd-sysv
+systemd-resolved
+python3
+iproute2
+iptables
+dnsmasq-base
+ethtool
+kmod
+ca-certificates

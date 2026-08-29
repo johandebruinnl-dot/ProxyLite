@@ -29,7 +29,13 @@ try {
         throw 'PyInstaller failed.'
     }
     if ($IncludeApplianceMedia) {
-        Copy-Item -LiteralPath '.\hvproxy.iso' -Destination '.\dist\hvproxy.iso' -Force
+        $media = @('.\proxylite-appliance-amd64.iso', '.\proxylite-appliance.iso', '.\hvproxy.iso') |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+            Select-Object -First 1
+        if (-not $media) {
+            throw 'No appliance ISO was found to include.'
+        }
+        Copy-Item -LiteralPath $media -Destination '.\dist\proxylite-appliance.iso' -Force
     }
     Copy-Item -LiteralPath '.\README.md' -Destination '.\dist\README.md' -Force
     Copy-Item -LiteralPath '.\MEDIA.md' -Destination '.\dist\MEDIA.md' -Force

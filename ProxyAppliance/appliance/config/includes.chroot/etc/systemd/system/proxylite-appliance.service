@@ -1,0 +1,19 @@
+[Unit]
+Description=ProxyLite network appliance configuration
+Wants=systemd-networkd.service systemd-udev-settle.service
+After=systemd-networkd.service systemd-udev-settle.service
+Before=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStartPre=-/sbin/modprobe floppy
+ExecStartPre=-/sbin/modprobe xt_NETMAP
+ExecStart=/usr/bin/python3 /usr/local/lib/proxylite/appliance.py --wait-seconds 30 /dev/fd0
+RemainAfterExit=yes
+Restart=on-failure
+RestartSec=10s
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

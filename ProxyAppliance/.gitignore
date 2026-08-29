@@ -25,3 +25,22 @@ deployments/
 *.vmss
 *.nvram
 vmware.log*
+
+# Debian live-build working directories and generated appliance artifacts.
+appliance/.build/
+appliance/binary/
+appliance/cache/
+appliance/chroot/
+appliance/local/
+appliance/output/
+appliance/.stage/
+appliance/config/binary
+appliance/config/bootstrap
+appliance/config/chroot
+appliance/config/common
+appliance/config/source
+appliance/*.contents
+appliance/*.files
+appliance/*.hybrid.iso
+appliance/*.packages
+appliance/*.zsync

@@ -24,6 +24,9 @@ jobs:
       - name: Check browser JavaScript syntax
         run: node --check ProxyAppliance/configurator/static/app.js
 
+      - name: Compile open appliance Python
+        run: python -m py_compile ProxyAppliance/appliance/config/includes.chroot/usr/local/lib/proxylite/appliance.py
+
       - name: Confirm vendor media is not tracked
         shell: pwsh
         run: |
@@ -31,4 +34,3 @@ jobs:
           if ($tracked.Count -gt 0) {
             throw "Vendor media must not be committed: $($tracked -join ', ')"
           }
-

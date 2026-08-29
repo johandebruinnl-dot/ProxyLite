@@ -8,11 +8,11 @@ itself. The application replaces hand-edited appliance XML with a browser-based
 network configurator, creates the native virtual-floppy configuration consumed
 at boot, and prepares or deploys the appliance VM on common hypervisors.
 
-The inspected boot image follows the Veeam SureBackup virtual-lab proxy model:
+The repository now includes the complete source and reproducible build for the
+**ProxyLite Open Appliance**. It follows the proven virtual-lab proxy model:
 one production-facing interface, up to nine isolated interfaces, routed
-masquerade networks, and optional static IP mappings. This repository contains
-an independent MIT-licensed configurator; it does not contain or relicense the
-third-party appliance image.
+masquerade networks, and optional static IP mappings. A legacy third-party ISO
+can still be selected explicitly, but it is no longer required.
 
 ## What the application does
 
@@ -90,9 +90,10 @@ Previewing a deployment or downloading its bundle does not modify a hypervisor.
 
 ### Windows executable
 
-Download `ProxyApplianceConfigurator.exe` from a tagged-build artifact or a
-GitHub Release, place a legally obtained `hvproxy.iso` beside it, and run the
-executable. It opens the local console automatically.
+Download `ProxyApplianceConfigurator.exe` and
+`proxylite-appliance-amd64.iso` from the same GitHub Release, place them in the
+same directory, and run the executable. It opens the local console
+automatically.
 
 The executable is unsigned, so Windows may display a reputation warning. Check
 the release SHA-256 before running it.
@@ -113,27 +114,27 @@ cd ProxyAppliance
 ./start-configurator.sh
 ```
 
-Place `hvproxy.iso` in `ProxyAppliance`, or select its full path on the
-deployment page. A sample profile is available at
+Build or place `proxylite-appliance-amd64.iso` in `ProxyAppliance`, or select
+its full path on the deployment page. A sample profile is available at
 [`ProxyAppliance/examples/two-network-profile.json`](ProxyAppliance/examples/two-network-profile.json).
 
-## Why the ISO, VFD, and EXE are not committed
+## Source files versus release artifacts
 
 | File | Local size | Why it is excluded | Correct distribution method |
 | --- | ---: | --- | --- |
-| `hvproxy.iso` | about 104 MiB | It contains third-party appliance software whose redistribution rights are not granted by this configurator's MIT license. It also exceeds GitHub's 100 MiB regular-Git file limit. | Obtain it through a licensed source and keep it local. Git LFS is technically possible but does not solve the licensing question. |
+| `proxylite-appliance-amd64.iso` | build dependent | It is a reproducible binary assembled from the appliance source and Debian `main` packages. Keeping rebuilt ISO bytes out of Git avoids permanent binary history. | The tag workflow builds it and publishes it as a GitHub Release asset with checksums, package manifest, and source archive. |
+| Legacy `hvproxy.iso` | about 104 MiB | It contains third-party appliance software whose redistribution rights are not granted by this project's MIT license. It also exceeds GitHub's 100 MiB regular-Git file limit. | Optional compatibility media only; obtain it through a licensed source and keep it private. |
 | `config.vfd` | exactly 1.44 MB | A VFD is deployment-specific configuration. The supplied original was found to contain a reusable RSA private key and password hashes, so publishing it would clone credentials. | Generate a fresh VFD locally for each environment. Generated images lock local accounts and omit imported SSH key material. |
 | `ProxyApplianceConfigurator.exe` | about 9.5 MiB | It is a generated, Windows-specific binary. Committing rebuilt binaries makes every build permanently enlarge Git history and provides no useful source diff. | Build it with GitHub Actions and attach the EXE plus `SHA256SUMS.txt` to a GitHub Release. |
 
-GitHub's **Build Windows executable** workflow runs manually or when a `v*` tag
-is pushed. Its artifact contains the standalone EXE, documentation, and a
-SHA-256 file, and explicitly verifies that no ISO or VFD was included. GitHub
-Actions artifacts are build outputs; for long-lived public downloads, copy the
-verified files to a Release.
+The manual workflows build the Windows configurator and open appliance
+independently. Pushing a `v*` tag runs the combined release workflow, which
+builds both on clean operating-system runners and publishes immutable release
+assets. The Windows executable never embeds an ISO or VFD.
 
-For private deployments where redistribution is already authorized, the local
-build script supports `-IncludeApplianceMedia`. Public builds deliberately do
-not use it. See [the media and provenance guide](ProxyAppliance/MEDIA.md).
+For a private single-folder build, the executable build script supports
+`-IncludeApplianceMedia`. Public releases keep the EXE and open ISO as separate
+verifiable assets. See [the media and provenance guide](ProxyAppliance/MEDIA.md).
 
 ## Build and test
 
@@ -149,6 +150,16 @@ Run the test suite and JavaScript syntax check from the repository root:
 ```powershell
 python -m unittest discover -s ProxyAppliance/tests -v
 node --check ProxyAppliance/configurator/static/app.js
+```
+
+Build the open appliance on Debian or with the **Build open appliance ISO**
+workflow:
+
+```sh
+cd ProxyAppliance/appliance
+sudo apt-get install -y live-build xorriso isolinux syslinux-common \
+  grub-efi-amd64-bin grub-pc-bin squashfs-tools
+sudo ./build.sh
 ```
 
 ## Security and scope
@@ -168,7 +179,8 @@ and [the changelog](CHANGELOG.md) for further detail.
 
 ## License
 
-The original configurator source and documentation are MIT-licensed. That
-license does not cover `hvproxy.iso`, a vendor-supplied `config.vfd`, Veeam
-software, or any other third-party media. See
+The configurator and ProxyLite appliance integration code are MIT-licensed.
+Debian packages inside the built ISO retain their individual licenses and
+copyright notices. The project license does not cover a legacy `hvproxy.iso`,
+a vendor-supplied `config.vfd`, Veeam software, or other third-party media. See
 [ProxyAppliance/LICENSE-CONFIGURATOR.txt](ProxyAppliance/LICENSE-CONFIGURATOR.txt).

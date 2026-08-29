@@ -26,26 +26,28 @@ locally and is not uploaded.
 
 ## What is and is not included
 
-The repository contains the configurator source, tests, documentation, build
-script, and GitHub Actions workflows. Three local artifacts are deliberately
-excluded:
+The repository contains the configurator source, the complete ProxyLite Open
+Appliance source, tests, documentation, build scripts, and GitHub Actions
+workflows. Generated binaries and deployment-specific data remain excluded:
 
 | File | Reason |
 | --- | --- |
-| `hvproxy.iso` | This is third-party appliance software, not MIT-licensed configurator source. The tested image is also about 104 MiB, above GitHub's 100 MiB regular-Git limit. Obtain it through a source and license that permit your use. |
+| `proxylite-appliance-amd64.iso` | This is reproducibly built from [`appliance/`](appliance/) and Debian `main` packages. It is published as a release artifact rather than committed binary history. |
+| Legacy `hvproxy.iso` | This optional compatibility image is third-party appliance software, not MIT-licensed project source. The tested image is also about 104 MiB, above GitHub's 100 MiB regular-Git limit. |
 | `config.vfd` | This is environment-specific configuration. The supplied original contained a reusable private key and password hashes. Generate a fresh VFD locally; this tool locks appliance accounts and omits imported SSH key material. |
 | `ProxyApplianceConfigurator.exe` | This is a reproducible Windows build output rather than source. Publish it with its SHA-256 as a workflow artifact or GitHub Release asset instead of permanently growing Git history with every rebuild. |
 
 See [MEDIA.md](MEDIA.md) for placement and provenance instructions. A private
-builder may use `build-executable.ps1 -IncludeApplianceMedia` only after
-confirming redistribution rights; public builds always exclude the ISO and VFD.
+builder may use `build-executable.ps1 -IncludeApplianceMedia`; public builds
+publish the open ISO separately and always exclude the VFD and legacy ISO.
 
 ## Run the configurator
 
 ### Standalone Windows executable
 
-Download `ProxyApplianceConfigurator.exe` from a workflow artifact or release,
-place your licensed `hvproxy.iso` beside it, and run the executable. It opens
+Download `ProxyApplianceConfigurator.exe` and
+`proxylite-appliance-amd64.iso` from a workflow artifact or release, place them
+beside each other, and run the executable. It opens
 <http://127.0.0.1:8787> and shows detected local hypervisors and networks.
 
 The executable has no Python runtime dependency. Windows may show a reputation
@@ -95,9 +97,10 @@ a plan and downloading a bundle do not modify a hypervisor.
 | Proxmox VE | `ssh` and `scp`, key-based root access | Uploads a private media directory and creates a SeaBIOS/e1000 VM with `qm`; the raw VFD is attached through a QEMU floppy argument |
 | VMware ESXi/vCenter | VMware `govc` on `PATH` | Uploads media to a datastore, creates the VM and its CD/floppy/NIC devices, then powers it on |
 
-Allocate at least 1 GB of RAM. A live VMware Workstation test confirmed that
-512 MB panics while the kernel unpacks the initramfs; the configurator rejects
-values below 1024 MB to prevent that boot loop.
+Allocate at least 1 GB of RAM. A live VMware Workstation test of the legacy
+reference image confirmed that 512 MB panics while its kernel unpacks the
+initramfs; the configurator retains the conservative 1024 MB minimum for both
+appliance choices.
 
 Proxmox and ESXi deployment has been unit-tested and produces reviewable
 scripts/bundles, but should first be used against a disposable lab host. The
@@ -170,15 +173,21 @@ The host number remains the same: alias `172.31.10.40` maps to real VM
 on only one client; for normal use, put it on the upstream router so every
 authorized production client can find the alias network.
 
-The boot image creates a Linux network namespace named `VLAB`:
+The open appliance keeps the interfaces in the root namespace and enforces the
+same boundary with a dedicated stateful forwarding chain:
 
 | Component | Role |
 | --- | --- |
-| `eth0` | Front/external network in the root namespace |
-| `eth1`-`eth9` | Back/isolated networks moved into `VLAB` |
-| `veth0` / `veth1` | Internal link joining the namespaces |
+| `eth0` | Front/external network managed by systemd-networkd |
+| `eth1`-`eth9` | Back/isolated gateway interfaces managed by systemd-networkd |
+| Forwarding policy | Accepts established traffic and front-to-back/back-to-front routing; drops isolated-to-isolated routing unless explicitly enabled |
 | Masquerade mapping | `NETMAP` translation from an entire routed CIDR to the corresponding isolated CIDR |
 | Access-IP pinhole | Adds an access IP to `eth0` and DNATs the entire IP to one isolated host |
+
+The optional legacy image implements its internal boundary with a `VLAB`
+network namespace and veth pair. That implementation detail differs, but the
+interface order, addressing, routes, NETMAP results, pinhole behavior, and
+hypervisor topology remain compatible.
 
 For example, `172.31.10.0/24 -> 172.20.10.0/24` makes
 `172.31.10.40` reach isolated VM `172.20.10.40`. The front-side client or
@@ -224,8 +233,9 @@ Configuration is applied at boot:
 4. Confirm that NIC count and order still match the profile, then boot.
 
 If startup fails, reattach the last known-good VFD and restore the earlier NIC
-order. The appliance can write diagnostics back to the configuration device
-after a critical error, so never keep only one copy of a VFD.
+order. The open appliance treats the VFD as read-only and writes diagnostics to
+the VM console and volatile systemd journal. A legacy image may write failure
+data back to its VFD, so never keep only one copy of a legacy configuration.
 
 ## Build the Windows executable
 
@@ -235,10 +245,28 @@ The build uses an isolated virtual environment under `.build`:
 powershell -ExecutionPolicy Bypass -File .\build-executable.ps1
 ```
 
-Output is written to `dist` and excluded from Git. The build does not include
-the ISO. `-IncludeApplianceMedia` exists only for private builds where you have
-confirmed redistribution rights. Public GitHub Actions artifacts never include
-appliance media.
+Output is written to `dist` and excluded from Git. The normal Windows build does
+not embed an ISO. `-IncludeApplianceMedia` creates a private single-folder build
+from either the open or legacy ISO found locally. Public releases publish the
+open ISO as a separate checksum-protected asset.
+
+## Build the open appliance ISO
+
+On a Debian `bookworm` build host:
+
+```sh
+cd appliance
+sudo apt-get update
+sudo apt-get install -y live-build xorriso isolinux syslinux-common \
+  grub-efi-amd64-bin grub-pc-bin squashfs-tools
+sudo ./build.sh
+```
+
+The output directory contains the hybrid BIOS/UEFI ISO, SHA-256 file, exact
+Debian package manifest, license-file manifest, and appliance source archive.
+The **Build open appliance ISO** workflow runs the same build in a clean Debian
+container. A `v*` tag publishes both the ISO and Windows configurator while
+preserving all four hypervisor deployment adapters.
 
 ## Test
 
@@ -260,9 +288,10 @@ node --check ProxyAppliance/configurator/static/app.js
   the appliance.
 - Do not expose the configurator's HTTP listener to an untrusted network.
 
-The original source in this repository is MIT-licensed under
-[LICENSE-CONFIGURATOR.txt](LICENSE-CONFIGURATOR.txt). The license does not cover
-third-party appliance media. See [SECURITY.md](../SECURITY.md) for reporting and
+The configurator and ProxyLite appliance integration source are MIT-licensed
+under [LICENSE-CONFIGURATOR.txt](LICENSE-CONFIGURATOR.txt). Debian packages in
+the built ISO retain their individual licenses. The MIT license does not cover
+legacy third-party appliance media. See [SECURITY.md](../SECURITY.md) for reporting and
 operational boundaries, [RESEARCH.md](RESEARCH.md) for the inspected boot
 behavior and vendor references, and [CHANGELOG.md](../CHANGELOG.md) for release
 history.

@@ -2,9 +2,6 @@ name: Build Windows executable
 
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - "v*"
 
 permissions:
   contents: read
@@ -27,8 +24,9 @@ jobs:
       - name: Record SHA-256
         shell: pwsh
         run: |
-          Get-FileHash .\ProxyAppliance\dist\ProxyApplianceConfigurator.exe -Algorithm SHA256 |
-            Format-List | Out-File .\ProxyAppliance\dist\SHA256SUMS.txt -Encoding ascii
+          $hash = (Get-FileHash .\ProxyAppliance\dist\ProxyApplianceConfigurator.exe -Algorithm SHA256).Hash
+          "$hash  ProxyApplianceConfigurator.exe" |
+            Out-File .\ProxyAppliance\dist\SHA256SUMS.txt -Encoding ascii
 
       - name: Verify artifact contains no appliance media
         shell: pwsh
@@ -38,6 +36,9 @@ jobs:
           }
           if (Test-Path .\ProxyAppliance\dist\config.vfd) {
             throw 'Public artifact unexpectedly contains config.vfd.'
+          }
+          if (Test-Path .\ProxyAppliance\dist\proxylite-appliance.iso) {
+            throw 'Windows artifact unexpectedly embeds the open appliance ISO.'
           }
 
       - uses: actions/upload-artifact@v4
