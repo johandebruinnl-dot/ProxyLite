@@ -1,113 +1,96 @@
-# Proxy Appliance Lite
+# ProxyLite
 
 [![CI](https://github.com/johandebruinnl-dot/ProxyLite/actions/workflows/ci.yml/badge.svg)](https://github.com/johandebruinnl-dot/ProxyLite/actions/workflows/ci.yml)
 
-Proxy Appliance Lite is a local configuration and deployment application for a
-diskless Linux network proxy appliance. It is **not** the proxy operating system
-itself. The application replaces hand-edited appliance XML with a browser-based
-network configurator, creates the native virtual-floppy configuration consumed
-at boot, and prepares or deploys the appliance VM on common hypervisors.
+ProxyLite is an open-source, diskless network proxy appliance and its local
+configuration/deployment application. It is intended for virtual labs where
+one VM connects a production-facing virtual network to one or more isolated
+virtual networks.
 
-The repository now includes the complete source and reproducible build for the
-**ProxyLite Open Appliance**. It follows the proven virtual-lab proxy model:
-one production-facing interface, up to nine isolated interfaces, routed
-masquerade networks, and optional static IP mappings. A legacy third-party ISO
-can still be selected explicitly, but it is no longer required.
+This repository contains two bootable Debian Live appliances:
 
-The repository also contains **tinyPinger Live CD**, a graphical Debian Live
-test endpoint for the protected side of ProxyLite. It boots without a disk,
-tries DHCP, supports validated manual IPv4 configuration, and runs several
-independent ping panels at once.
+- **ProxyLite Open Appliance** routes protected IPv4 networks, applies
+  one-to-one masquerade mappings, and supports optional whole-IP pinholes.
+- **tinyPinger Live CD** is a disposable graphical test VM for the protected
+  side. It provides DHCP/static addressing, concurrent ping panels,
+  traceroute, and LLDP advertisement/discovery.
 
-## What the application does
+The included **Proxy Appliance Configurator** replaces hand-edited XML. Its
+browser console creates profiles, validates networks, generates a native
+`config.vfd`, displays required routes, and deploys the proxy to VMware
+Workstation, Hyper-V, Proxmox VE, or VMware ESXi/vCenter.
 
-- Runs a local web console on `http://127.0.0.1:8787` and keeps configuration
-  processing on the computer where it is launched.
-- Configures DHCP or static IPv4 on the front/production adapter, always
-  appliance interface `eth0`.
-- Configures one to nine isolated networks on `eth1` through `eth9`, including
-  each proxy gateway, prefix, optional DHCP pool, and DNS servers.
-- Derives sensible DHCP defaults from the gateway and prefix and updates the
-  live topology example as networks are added.
-- Configures a same-size masquerade CIDR for each isolated subnet. The
-  appliance uses one-to-one Linux `NETMAP` translation, preserving the host
-  portion of every address.
-- Optionally permits routing among isolated interfaces. They remain separated
-  when that option is disabled.
-- Creates whole-IP pinholes from unused production-side addresses to selected
-  isolated VMs. These are IP mappings, not TCP/UDP port forwards.
-- Validates overlapping networks, invalid DHCP pools, gateway conflicts,
-  masquerade-prefix mismatches, and pinholes outside their selected subnet.
-- Imports an existing appliance VFD or settings XML for its network settings
-  without copying embedded private keys or password hashes.
-- Saves editable JSON profiles and exports native `config.vfd` images: appliance
-  settings-v2 XML padded to exactly 1,474,560 bytes.
-- Displays the Windows and Linux routes required to reach each masquerade
-  network from production.
-- Produces reviewable deployment plans and portable deployment bundles, or
-  creates the appliance VM directly after an explicit confirmation phrase.
+No licensed legacy ISO is required to build or run the open-source system.
 
-The application does not install an agent inside the appliance. The appliance
-reads the VFD at boot, so a configuration change is applied by replacing the
-virtual floppy and rebooting the VM.
+## Repository contents
 
-## Network model
-
-```mermaid
-flowchart LR
-    C["Production client<br/>10.20.0.50"] -->|"route 172.31.10.0/24<br/>via 10.20.0.25"| E0["Proxy eth0<br/>10.20.0.25/24"]
-    E0 -->|"NETMAP<br/>172.31.10.40 → 172.20.10.40"| E1["Proxy eth1<br/>172.20.10.1/24"]
-    E1 --> S1["Private virtual switch A"]
-    S1 --> V1["Protected VM<br/>172.20.10.40/24<br/>gateway 172.20.10.1"]
-    E0 -->|"NETMAP<br/>172.31.20.60 → 172.20.20.60"| E2["Proxy eth2<br/>172.20.20.1/24"]
-    E2 --> S2["Private virtual switch B"]
-    S2 --> V2["Protected VM<br/>172.20.20.60/24<br/>gateway 172.20.20.1"]
-```
-
-Each isolated row needs a different private virtual switch or port group. The
-protected VM uses the proxy's isolated address as its default gateway. The
-masquerade address is an alias visible from production and is never assigned to
-the protected VM. For example, production address `172.31.10.40` maps to real
-isolated address `172.20.10.40`.
-
-See the [complete configuration and routing guide](ProxyAppliance/README.md) for
-multiple-network examples and platform-specific virtual-switch instructions.
-
-## Supported deployment targets
-
-| Target | How the configurator deploys it | Prerequisite |
+| Component | Location | Purpose |
 | --- | --- | --- |
-| VMware Workstation | Creates a diskless BIOS VMX, attaches the ISO and VFD, adds ordered E1000 adapters, and starts it with `vmrun` | VMware Workstation 17 with `vmrun` |
-| Microsoft Hyper-V | Creates a diskless Generation 1 VM, attaches the ISO/VFD, connects ordered vSwitches, and starts it | Windows Pro/Enterprise Hyper-V, elevated process |
-| Proxmox VE | Uploads a private deployment directory and creates a SeaBIOS/e1000 VM with `qm` | Key-based SSH and `scp` |
-| VMware ESXi/vCenter | Uploads media to a datastore and creates BIOS, CD, floppy, and E1000 devices with `govc` | `govc` and a scoped deployment account |
+| Proxy configurator | [`ProxyAppliance/configurator`](ProxyAppliance/configurator) | Local web UI and API for profiles, VFD generation, routes, and deployment |
+| Open proxy appliance | [`ProxyAppliance/appliance`](ProxyAppliance/appliance) | Reproducible Debian Live ISO source and Linux routing/firewall service |
+| tinyPinger | [`TinyPinger`](TinyPinger) | Reproducible graphical Debian Live network-test ISO |
+| Deployment adapters | [`ProxyAppliance/configurator/deployment.py`](ProxyAppliance/configurator/deployment.py) | VMware Workstation, Hyper-V, Proxmox, and ESXi/vCenter deployment |
+| Tests | [`ProxyAppliance/tests`](ProxyAppliance/tests) and [`TinyPinger/tests`](TinyPinger/tests) | Configuration, appliance, deployment, and diagnostic tests |
 
-Allocate at least 1 GB RAM. The open-source ISO was tested end to end on VMware
-Workstation 17: its BIOS menu automatically selected the appliance after three
-seconds, 1024 MB booted successfully, the generated VFD configured `eth0` and
-`eth1`, the firewall/NETMAP service reached its ready state, `eth0` obtained a
-VMware NAT lease, and the appliance responded to ICMP on that address. A 512 MB
-VM failed while unpacking the initramfs. That smoke test did not include a
-second protected VM behind `eth1`. [tinyPinger](TinyPinger/README.md) is now the
-purpose-built protected test VM; its own VMware smoke-test result is recorded
-separately after its ISO workflow completes. The Proxmox and ESXi adapters have
-automated tests and generate reviewable scripts, but should first be exercised
-against a disposable lab host.
+The detailed proxy configuration guide is in
+[`ProxyAppliance/README.md`](ProxyAppliance/README.md). The dedicated
+tinyPinger guide is in [`TinyPinger/README.md`](TinyPinger/README.md).
 
-The configurator refuses to overwrite an existing VM or deployment directory.
-Previewing a deployment or downloading its bundle does not modify a hypervisor.
+## Downloads: source, Actions artifacts, and Releases
+
+The source code is stored in Git. Generated ISOs, the Windows EXE, and VFDs are
+not committed to Git history. This keeps the repository reviewable and avoids
+publishing deployment credentials.
+
+| Deliverable | Stored in Git commits? | How it becomes downloadable |
+| --- | --- | --- |
+| Source code and build scripts | **Yes** | Clone or download the repository |
+| `proxylite-appliance-amd64.iso` | No | Run [**Build open appliance ISO**](https://github.com/johandebruinnl-dot/ProxyLite/actions/workflows/build-appliance.yml), or download it from a tagged GitHub Release |
+| `tinypinger-live-amd64.iso` | No | Run [**Build tinyPinger ISO**](https://github.com/johandebruinnl-dot/ProxyLite/actions/workflows/build-tinypinger.yml), or download it from a tagged GitHub Release |
+| `ProxyApplianceConfigurator.exe` | No | Run [**Build Windows executable**](https://github.com/johandebruinnl-dot/ProxyLite/actions/workflows/build-windows.yml), or download it from a tagged GitHub Release |
+| `config.vfd` | **Never published** | Generate it locally with the configurator for the specific deployment |
+| Legacy `hvproxy.iso` | **Never published** | Optional licensed compatibility media; it is not needed for ProxyLite Open Appliance |
+
+Manual workflow artifacts are attached to an individual successful Actions
+run and GitHub may expire them according to repository retention settings.
+GitHub Release assets are the permanent, versioned download mechanism. Pushing
+a tag whose name starts with `v` (for example `v1.0.0`) runs the combined
+release workflow and publishes both ISOs, the Windows EXE, manifests, source
+archives, and SHA-256 files.
+
+To obtain a manual build, open the required workflow above, choose **Run
+workflow**, wait for the green check mark, open that run, and download the named
+artifact at the bottom of its summary page. GitHub supplies each artifact as a
+ZIP download.
+
+At the time this README was updated, the repository had no `v*` release tag.
+That means the builds can exist as Actions artifacts without yet appearing on
+the repository's **Releases** page. Do not assume that a local file or an
+Actions build is a permanent Release asset.
+
+The VFD is intentionally different. It is not a universal installer image; it
+contains the selected IP networks and appliance settings. An imported legacy
+VFD can also contain password hashes or private keys. Generate a fresh VFD for
+each environment and retain it with that environment's private deployment
+records.
 
 ## Quick start
 
-### Windows executable
+### Use a Windows build
 
-Download `ProxyApplianceConfigurator.exe` and
-`proxylite-appliance-amd64.iso` from the same GitHub Release, place them in the
-same directory, and run the executable. It opens the local console
-automatically.
+1. Obtain `ProxyApplianceConfigurator.exe` and
+   `proxylite-appliance-amd64.iso` from the same trusted workflow run or GitHub
+   Release.
+2. Put them in the same folder.
+3. Verify the published SHA-256 values.
+4. Run `ProxyApplianceConfigurator.exe`. The unsigned community build may
+   trigger Windows reputation protection.
+5. The configurator opens <http://127.0.0.1:8787> in the default browser.
+6. Configure the external network and each isolated network, validate the
+   profile, and export `config.vfd`.
+7. Preview the deployment plan before creating the proxy VM.
 
-The executable is unsigned, so Windows may display a reputation warning. Check
-the release SHA-256 before running it.
+The Windows EXE does not embed either ISO or a VFD.
 
 ### Run from source
 
@@ -125,28 +108,133 @@ cd ProxyAppliance
 ./start-configurator.sh
 ```
 
-Build or place `proxylite-appliance-amd64.iso` in `ProxyAppliance`, or select
-its full path on the deployment page. A sample profile is available at
+A two-network example is available at
 [`ProxyAppliance/examples/two-network-profile.json`](ProxyAppliance/examples/two-network-profile.json).
 
-## Source files versus release artifacts
+## Network model
 
-| File | Local size | Why it is excluded | Correct distribution method |
-| --- | ---: | --- | --- |
-| `proxylite-appliance-amd64.iso` | build dependent | It is a reproducible binary assembled from the appliance source and Debian `main` packages. Keeping rebuilt ISO bytes out of Git avoids permanent binary history. | The tag workflow builds it and publishes it as a GitHub Release asset with checksums, package manifest, and source archive. |
-| `tinypinger-live-amd64.iso` | build dependent | It is a reproducible graphical Debian Live test endpoint, assembled entirely from this repository and Debian `main`. | The tinyPinger workflow and tagged release build it with checksums, package manifest, and source archive. |
-| Legacy `hvproxy.iso` | about 104 MiB | It contains third-party appliance software whose redistribution rights are not granted by this project's MIT license. It also exceeds GitHub's 100 MiB regular-Git file limit. | Optional compatibility media only; obtain it through a licensed source and keep it private. |
-| `config.vfd` | exactly 1.44 MB | A VFD is deployment-specific configuration. The supplied original was found to contain a reusable RSA private key and password hashes, so publishing it would clone credentials. | Generate a fresh VFD locally for each environment. Generated images lock local accounts and omit imported SSH key material. |
-| `ProxyApplianceConfigurator.exe` | about 9.5 MiB | It is a generated, Windows-specific binary. Committing rebuilt binaries makes every build permanently enlarge Git history and provides no useful source diff. | Build it with GitHub Actions and attach the EXE plus `SHA256SUMS.txt` to a GitHub Release. |
+`eth0` is always the production-facing adapter. Every additional configurator
+row creates an isolated proxy interface (`eth1` through `eth9`). Each isolated
+interface must connect to its own private virtual switch, port group, bridge,
+or VMnet.
 
-The manual workflows build the Windows configurator, open appliance, and
-tinyPinger independently. Pushing a `v*` tag runs the combined release workflow,
-which builds all three on clean operating-system runners and publishes
-immutable release assets. The Windows executable never embeds an ISO or VFD.
+```mermaid
+flowchart LR
+    P["Production client<br/>10.20.0.50"] -->|"route 172.31.10.0/24<br/>via 10.20.0.25"| E0["ProxyLite eth0<br/>10.20.0.25/24"]
+    E0 -->|"NETMAP<br/>172.31.10.40 → 172.20.10.40"| E1["ProxyLite eth1<br/>172.20.10.1/24"]
+    E1 --> SW1["Isolated switch A<br/>no physical uplink"]
+    SW1 --> TP["tinyPinger<br/>172.20.10.40/24<br/>gateway 172.20.10.1"]
+    E0 -->|"NETMAP<br/>172.31.20.60 → 172.20.20.60"| E2["ProxyLite eth2<br/>172.20.20.1/24"]
+    E2 --> SW2["Isolated switch B<br/>no physical uplink"]
+    SW2 --> VM2["Protected VM<br/>172.20.20.60/24<br/>gateway 172.20.20.1"]
+```
 
-For a private single-folder build, the executable build script supports
-`-IncludeApplianceMedia`. Public releases keep the EXE and open ISO as separate
-verifiable assets. See [the media and provenance guide](ProxyAppliance/MEDIA.md).
+Three address concepts matter:
+
+1. The **real isolated network**, such as `172.20.10.0/24`, is assigned to
+   protected VMs.
+2. The **gateway IP**, such as `172.20.10.1`, belongs to the proxy's isolated
+   NIC. Protected VMs use it as their default gateway.
+3. The **masquerade network**, such as `172.31.10.0/24`, is an alias visible
+   from production. It is routed to ProxyLite's `eth0` address and is not
+   configured on protected VMs.
+
+The host part is preserved. Production destination `172.31.10.40` maps to real
+isolated host `172.20.10.40`. An upstream router therefore needs a route such
+as `172.31.10.0/24 via 10.20.0.25`. For a first test, the configurator also
+prints a route command that can be installed on one production client.
+
+Whole-IP pinholes are separate from masquerade networks. A pinhole such as
+`10.20.0.80 -> 172.20.10.80` places an unused production-side IP on the proxy
+and maps all IP traffic to one protected VM. Restrict access with upstream
+firewall rules or ACLs; it is not a port-specific forwarding rule.
+
+## Configurator capabilities
+
+- DHCP or static IPv4 on front adapter `eth0`.
+- One to nine isolated networks on `eth1` through `eth9`.
+- Gateway, prefix, masquerade CIDR, optional DHCP pool, and DNS per network.
+- DHCP suggestions derived from the entered gateway and prefix.
+- A live topology example that updates as networks are added.
+- Optional routing between isolated interfaces; disabled keeps them separated.
+- Whole-IP pinholes from external addresses to selected isolated hosts.
+- Validation for overlaps, invalid pools, gateway conflicts, mismatched
+  masquerade prefixes, and out-of-subnet mappings.
+- Safe settings import from XML or VFD without copying imported private keys or
+  password hashes.
+- Editable JSON profiles and exact 1,474,560-byte `config.vfd` export.
+- Windows and Linux route commands for every configured masquerade network.
+- Reviewable plans, offline deployment bundles, and confirmed direct
+  deployment.
+
+Configuration is read from the virtual floppy at boot. To change a deployed
+proxy, shut it down, replace the VFD, confirm NIC order, and boot it again.
+
+## Test the protected side with tinyPinger
+
+tinyPinger boots directly from its ISO, automatically logs in to a restricted
+account, and opens a full-screen GTK network console. It has no virtual disk
+and does not need a virtual floppy.
+
+It provides:
+
+- automatic IPv4 DHCP followed by validated manual address configuration;
+- current IP, prefix, default gateway, and configuration mode;
+- multiple simultaneous ping panels, each with independent start/stop state;
+- bounded IPv4 traceroute panels; and
+- automatic LLDP advertisement as `tinyPinger` plus visible LLDP neighbors.
+
+For the topology above, attach tinyPinger's only NIC to the same isolated
+network as ProxyLite `eth1`. If ProxyLite DHCP is disabled and VMware's DHCP is
+enabled on that VMnet, tinyPinger can receive an unexpected `192.168.x.x`
+address from VMware. DHCP is a broadcast protocol, so any DHCP server sharing
+the Layer-2 network can answer.
+
+Use one of these valid arrangements:
+
+- enable ProxyLite DHCP and disable the hypervisor's DHCP on that isolated
+  network;
+- create a dedicated isolated virtual network with no hypervisor DHCP; or
+- leave DHCP as-is and configure tinyPinger manually, for example
+  `172.20.10.40/24` with gateway `172.20.10.1`.
+
+After applying the address, select **Ping gateway**. Then trace the gateway or
+add more targets in separate panels. LLDP is limited to the local Layer-2
+segment and virtual switches may filter its link-local frames, so an empty LLDP
+neighbor list does not necessarily indicate an application failure.
+
+Deploy a VMware Workstation test VM with:
+
+```powershell
+.\TinyPinger\deploy-workstation.ps1 `
+  -IsoPath .\TinyPinger\output\tinypinger-live-amd64.iso `
+  -Network VMnet1 `
+  -Name tinyPinger-lab
+```
+
+The helper explicitly disables the VMware virtual floppy, preventing the
+floppy error seen with earlier VM definitions. On other hypervisors, create a
+1-vCPU, 1-GB RAM, diskless VM, attach the tinyPinger ISO as the boot CD/DVD, and
+connect its single NIC to the required isolated network.
+
+## Hypervisor support
+
+| Target | ProxyLite deployment | tinyPinger attachment |
+| --- | --- | --- |
+| VMware Workstation 17 | Diskless BIOS VMX, ISO, VFD, ordered E1000 NICs, optional automatic start through `vmrun` | Same custom VMnet as the chosen isolated proxy NIC; deployment helper included |
+| Microsoft Hyper-V | Diskless Generation 1 VM, ISO, VFD, ordered vSwitches | Same Private/Internal vSwitch as the chosen isolated proxy NIC |
+| Proxmox VE | SeaBIOS/e1000 VM created through `qm`; media uploaded through key-based SSH/SCP | Same isolated Linux bridge or bridge/VLAN |
+| VMware ESXi/vCenter | BIOS VM with CD, floppy, and ordered E1000 devices through `govc` | Same isolated port group |
+
+Allocate at least 1 GB RAM to both live appliances. ProxyLite's open ISO was
+boot-tested on VMware Workstation 17 with the generated VFD: `eth0` obtained a
+VMware NAT lease, `eth1` received its configured gateway, the routing/firewall
+service reached ready state, and the appliance answered ICMP. A 512 MB proxy VM
+failed while unpacking its initramfs.
+
+The Proxmox and ESXi deployment adapters have automated tests and produce
+reviewable commands, but should first be exercised on a disposable lab host.
+The configurator refuses to overwrite an existing VM or deployment directory.
 
 ## Build and test
 
@@ -157,14 +245,15 @@ cd ProxyAppliance
 powershell -ExecutionPolicy Bypass -File .\build-executable.ps1
 ```
 
-Run the test suite and JavaScript syntax check from the repository root:
+Run the local tests from the repository root:
 
 ```powershell
 python -m unittest discover -s ProxyAppliance/tests -v
+python -m unittest discover -s TinyPinger/tests -v
 node --check ProxyAppliance/configurator/static/app.js
 ```
 
-Build the open appliance on Debian or with the **Build open appliance ISO**
+Build the open proxy ISO on Debian 12 or with the **Build open appliance ISO**
 workflow:
 
 ```sh
@@ -174,8 +263,7 @@ sudo apt-get install -y live-build xorriso isolinux syslinux-common \
 sudo ./build.sh
 ```
 
-Build and test tinyPinger the same way, or run the **Build tinyPinger ISO**
-workflow:
+Build tinyPinger on Debian 12 or with **Build tinyPinger ISO**:
 
 ```sh
 cd TinyPinger
@@ -183,25 +271,34 @@ python3 -m unittest discover -s tests -v
 sudo ./build.sh
 ```
 
-## Security and scope
+Both ISO builds produce the image, `SHA256SUMS.txt`, the exact Debian package
+manifest, a license-file inventory, and a source archive under their ignored
+`output` directories.
+
+## Security and limitations
 
 - IPv4 only.
-- The HTTP service binds to localhost by default; do not expose it to an
+- The configurator binds to localhost by default; do not expose it to an
   untrusted network.
-- Appliance accounts in newly generated VFDs are locked by default.
-- Pinholes translate an entire IP. Enforce protocol and port restrictions with
-  production firewall rules or ACLs.
-- Keep every isolated switch free of physical uplinks unless its exposure has
-  been deliberately designed and reviewed.
-- Retain the previous known-good VFD before changing a deployed appliance.
+- Newly generated VFDs lock appliance accounts and do not reuse imported SSH
+  key material.
+- Keep isolated virtual switches free of physical uplinks unless exposure is
+  deliberately designed and reviewed.
+- Retain a known-good VFD before reconfiguring an appliance.
+- tinyPinger accepts IPv4 literals for diagnostics and invokes fixed command
+  arguments rather than a shell.
+- ISO packages retain their own Debian licenses. The repository's MIT license
+  does not grant rights to redistribute a legacy third-party ISO.
 
-See [SECURITY.md](SECURITY.md), [research and compatibility notes](ProxyAppliance/RESEARCH.md),
-and [the changelog](CHANGELOG.md) for further detail.
+See [`SECURITY.md`](SECURITY.md),
+[`ProxyAppliance/MEDIA.md`](ProxyAppliance/MEDIA.md),
+[`ProxyAppliance/RESEARCH.md`](ProxyAppliance/RESEARCH.md), and
+[`CHANGELOG.md`](CHANGELOG.md) for more detail.
 
 ## License
 
-The configurator and ProxyLite appliance integration code are MIT-licensed.
-Debian packages inside the built ISO retain their individual licenses and
-copyright notices. The project license does not cover a legacy `hvproxy.iso`,
-a vendor-supplied `config.vfd`, Veeam software, or other third-party media. See
-[ProxyAppliance/LICENSE-CONFIGURATOR.txt](ProxyAppliance/LICENSE-CONFIGURATOR.txt).
+ProxyLite's original configurator, appliance integration, build, and
+tinyPinger source is MIT-licensed. Debian packages included in generated ISOs
+retain their individual copyright and license terms. Legacy vendor media,
+vendor VFD contents, and other third-party software are not covered by this
+repository's MIT license.

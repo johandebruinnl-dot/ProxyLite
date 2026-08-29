@@ -27,8 +27,9 @@ locally and is not uploaded.
 ## What is and is not included
 
 The repository contains the configurator source, the complete ProxyLite Open
-Appliance source, tests, documentation, build scripts, and GitHub Actions
-workflows. Generated binaries and deployment-specific data remain excluded:
+Appliance source, tinyPinger source, tests, documentation, build scripts, and
+GitHub Actions workflows. Generated binaries and deployment-specific data
+remain excluded from Git commits:
 
 | File | Reason |
 | --- | --- |
@@ -36,10 +37,16 @@ workflows. Generated binaries and deployment-specific data remain excluded:
 | Legacy `hvproxy.iso` | This optional compatibility image is third-party appliance software, not MIT-licensed project source. The tested image is also about 104 MiB, above GitHub's 100 MiB regular-Git limit. |
 | `config.vfd` | This is environment-specific configuration. The supplied original contained a reusable private key and password hashes. Generate a fresh VFD locally; this tool locks appliance accounts and omits imported SSH key material. |
 | `ProxyApplianceConfigurator.exe` | This is a reproducible Windows build output rather than source. Publish it with its SHA-256 as a workflow artifact or GitHub Release asset instead of permanently growing Git history with every rebuild. |
+| `tinypinger-live-amd64.iso` | This graphical diagnostic ISO is reproducibly built from [`../TinyPinger`](../TinyPinger). It is distributed through its build workflow or a tagged GitHub Release. |
 
 See [MEDIA.md](MEDIA.md) for placement and provenance instructions. A private
 builder may use `build-executable.ps1 -IncludeApplianceMedia`; public builds
 publish the open ISO separately and always exclude the VFD and legacy ISO.
+
+Manual Actions artifacts belong to a specific workflow run and can expire.
+Permanent versioned downloads are created by pushing a `v*` tag, which runs the
+combined release workflow. The VFD is never a public release asset because it
+is generated for one network environment and can contain sensitive settings.
 
 ## Run the configurator
 
@@ -222,6 +229,68 @@ Platform equivalents for an isolated switch are:
   also join the subnet.
 - Proxmox VE: a Linux bridge without a physical bridge port.
 - ESXi: a port group on a virtual switch with no physical uplink.
+
+## Validate an isolated network with tinyPinger
+
+[tinyPinger](../TinyPinger/README.md) is the companion graphical Debian Live
+test endpoint. It boots without a disk, logs in automatically, and starts a
+full-screen console for address configuration, concurrent ping, traceroute,
+and LLDP. It does not use or require a virtual floppy.
+
+For the first isolated network in the example above, attach tinyPinger's only
+NIC to **Isolated A**, the same virtual network used by ProxyLite `eth1`:
+
+```mermaid
+flowchart LR
+    NAT["Production/NAT"] --- E0["ProxyLite eth0"]
+    E0 --- E1["ProxyLite eth1<br/>172.20.10.1/24"]
+    E1 --- VMNET["Isolated A / VMnet1<br/>no physical uplink"]
+    VMNET --- TP["tinyPinger eth0<br/>172.20.10.40/24<br/>gateway 172.20.10.1"]
+```
+
+tinyPinger attempts DHCP first. On VMware Workstation, VMnet1 commonly has
+VMware DHCP enabled. If ProxyLite DHCP is disabled, VMware may answer with a
+lease such as `192.168.x.x`; that is expected DHCP behavior, not an address
+chosen by tinyPinger. DHCP requests are Layer-2 broadcasts and any DHCP server
+on the same VMnet can answer them.
+
+Choose exactly one approach for each isolated network:
+
+1. Enable DHCP for that isolated row in ProxyLite and disable the
+   hypervisor-provided DHCP service on its private switch.
+2. Use a dedicated private virtual network with no hypervisor DHCP service.
+3. Configure tinyPinger manually. For this example use address
+   `172.20.10.40`, prefix `24`, and gateway `172.20.10.1`.
+
+Once the address is correct, select **Ping gateway**. Replies prove the
+tinyPinger NIC, private switch, ProxyLite isolated NIC, and gateway address are
+working. Add production or masquerade targets in separate ping panels to test
+forwarding. Use traceroute to show where a routed path stops.
+
+tinyPinger also advertises itself as an LLDP neighbor and displays received
+LLDP details. LLDP is not routed; both endpoints must share the same Layer-2
+segment. Hypervisors can consume or filter IEEE link-local LLDP frames, so an
+empty neighbor list does not by itself prove an LLDP fault in the guest.
+
+For VMware Workstation, build or download the tinyPinger ISO and run:
+
+```powershell
+.\TinyPinger\deploy-workstation.ps1 `
+  -IsoPath .\TinyPinger\output\tinypinger-live-amd64.iso `
+  -Network VMnet1 `
+  -Name tinyPinger-lab
+```
+
+Run that command from the repository root. The generated VMX explicitly sets
+`floppy0.present = "FALSE"` and disables floppy autodetection. For Hyper-V,
+Proxmox, or ESXi, create a diskless 1-vCPU/1-GB VM, attach the ISO as bootable
+CD/DVD media, and connect its single NIC to the relevant private vSwitch,
+bridge, or port group.
+
+To test multiple ProxyLite isolated networks, deploy one tinyPinger VM on each
+private virtual network and give each endpoint an address from that row's real
+subnet. Do not connect one tinyPinger NIC to several isolated networks; that
+would undermine the separation the test is intended to verify.
 
 ## Reconfigure or recover
 
