@@ -74,6 +74,16 @@ class ApplianceSourceTests(unittest.TestCase):
         for package in ("lightdm", "openbox", "python3-gi", "gir1.2-gtk-3.0", "iputils-ping"):
             self.assertIn(package, packages)
 
+    def test_live_build_has_virtual_display_support(self) -> None:
+        packages = (ROOT / "config/package-lists/tinypinger.list.chroot").read_text(encoding="utf-8")
+        for package in (
+            "xserver-xorg-video-fbdev",
+            "xserver-xorg-video-vesa",
+            "xserver-xorg-video-vmware",
+            "xserver-xorg-video-qxl",
+        ):
+            self.assertIn(package, packages)
+
 
 if __name__ == "__main__":
     unittest.main()

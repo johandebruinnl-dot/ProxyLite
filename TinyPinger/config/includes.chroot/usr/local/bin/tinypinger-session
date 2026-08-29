@@ -1,8 +1,21 @@
 #!/bin/sh
 set -eu
 
+LOG_FILE=/tmp/tinypinger-session.log
+exec >>"$LOG_FILE" 2>&1
+
+echo "$(date -Is) starting tinyPinger graphical session"
 xset s off
 xset -dpms
 xset s noblank
 openbox --sm-disable &
-exec /usr/bin/python3 /usr/local/lib/tinypinger/app.py
+
+if /usr/bin/python3 /usr/local/lib/tinypinger/app.py; then
+  exit 0
+else
+  status=$?
+fi
+
+echo "$(date -Is) tinyPinger exited with status $status"
+exec /usr/bin/xmessage -center -buttons Exit:0 \
+  "tinyPinger could not start (exit $status).\n\nDiagnostic log: $LOG_FILE"

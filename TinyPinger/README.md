@@ -62,6 +62,13 @@ port group, bridge, or VMnet as the relevant ProxyLite isolated vNIC.
 tinyPinger needs one vCPU, 1 GB RAM, the ISO as bootable CD/DVD media, and one
 E1000-compatible or standard virtual NIC. Attach that NIC as follows:
 
+The live image includes display and guest-integration support for VMware SVGA,
+QXL/SPICE, generic VESA/framebuffer, and kernel modesetting displays. This
+covers VMware Workstation/ESXi, Proxmox VE's common VirtIO/QXL displays, and
+Hyper-V's synthetic framebuffer. If the graphical application itself cannot
+start, the session displays an error instead of silently leaving a black
+screen; its detailed diagnostic log is `/tmp/tinypinger-session.log`.
+
 | Hypervisor | tinyPinger NIC attachment |
 |---|---|
 | Hyper-V | The same private/internal vSwitch used by a ProxyLite isolated adapter |
