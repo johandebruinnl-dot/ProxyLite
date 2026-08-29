@@ -12,8 +12,8 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
       - name: Verify configurator and appliance integration
@@ -47,20 +47,19 @@ jobs:
 
   appliance:
     runs-on: ubuntu-latest
-    container: debian:bookworm
     steps:
       - name: Install build prerequisites
         run: |
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             ca-certificates git live-build xorriso isolinux syslinux-common \
             grub-efi-amd64-bin grub-pc-bin squashfs-tools
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build open appliance ISO
         working-directory: ProxyAppliance/appliance
         run: |
           chmod +x build.sh auto/config config/hooks/live/*.hook.chroot
-          ./build.sh
+          sudo ./build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: appliance-release
