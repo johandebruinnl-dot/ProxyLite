@@ -1,21 +1,35 @@
 #!/bin/sh
-set -eu
+set -u
 
 LOG_FILE=/tmp/tinypinger-session.log
 exec >>"$LOG_FILE" 2>&1
 
+report_status() {
+  if command -v vmtoolsd >/dev/null 2>&1; then
+    vmtoolsd --cmd "info-set guestinfo.tinypinger.status $1" >/dev/null 2>&1 || true
+  fi
+}
+
 echo "$(date -Is) starting tinyPinger graphical session"
-xset s off
-xset -dpms
-xset s noblank
+report_status session-starting
+
+# Virtual X servers do not all expose the DPMS or screen-saver extensions.
+# These are kiosk conveniences, not prerequisites, so never abort the session
+# when an extension is absent.
+xset s off || true
+xset -dpms || true
+xset s noblank || true
 openbox --sm-disable &
 
+report_status application-starting
 if /usr/bin/python3 /usr/local/lib/tinypinger/app.py; then
+  report_status application-exited
   exit 0
 else
   status=$?
 fi
 
 echo "$(date -Is) tinyPinger exited with status $status"
+report_status "application-failed-$status"
 exec /usr/bin/xmessage -center -buttons Exit:0 \
   "tinyPinger could not start (exit $status).\n\nDiagnostic log: $LOG_FILE"

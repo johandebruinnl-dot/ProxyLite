@@ -84,6 +84,11 @@ class ApplianceSourceTests(unittest.TestCase):
         ):
             self.assertIn(package, packages)
 
+    def test_session_does_not_abort_when_virtual_x_lacks_dpms(self) -> None:
+        session = (ROOT / "config/includes.chroot/usr/local/bin/tinypinger-session").read_text(encoding="utf-8")
+        self.assertIn("xset -dpms || true", session)
+        self.assertNotIn("set -eu", session)
+
 
 if __name__ == "__main__":
     unittest.main()
