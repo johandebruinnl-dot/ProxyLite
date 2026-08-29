@@ -24,13 +24,21 @@ The application supports:
 The UI and API bind to `127.0.0.1` by default. Configuration data is processed
 locally and is not uploaded.
 
-## Media is deliberately not included
+## What is and is not included
 
-This Git repository does not contain `hvproxy.iso` or an original `config.vfd`.
-Their license is separate, and the original configuration can contain a
-reusable private key and password hashes. Obtain appliance media you are
-licensed to use, then follow [MEDIA.md](MEDIA.md). Fresh VFDs made by this tool
-lock the appliance accounts and omit the original SSH material.
+The repository contains the configurator source, tests, documentation, build
+script, and GitHub Actions workflows. Three local artifacts are deliberately
+excluded:
+
+| File | Reason |
+| --- | --- |
+| `hvproxy.iso` | This is third-party appliance software, not MIT-licensed configurator source. The tested image is also about 104 MiB, above GitHub's 100 MiB regular-Git limit. Obtain it through a source and license that permit your use. |
+| `config.vfd` | This is environment-specific configuration. The supplied original contained a reusable private key and password hashes. Generate a fresh VFD locally; this tool locks appliance accounts and omits imported SSH key material. |
+| `ProxyApplianceConfigurator.exe` | This is a reproducible Windows build output rather than source. Publish it with its SHA-256 as a workflow artifact or GitHub Release asset instead of permanently growing Git history with every rebuild. |
+
+See [MEDIA.md](MEDIA.md) for placement and provenance instructions. A private
+builder may use `build-executable.ps1 -IncludeApplianceMedia` only after
+confirming redistribution rights; public builds always exclude the ISO and VFD.
 
 ## Run the configurator
 

@@ -1,15 +1,174 @@
 # Proxy Appliance Lite
 
-Proxy Appliance Lite is a local configuration and deployment console for a
-diskless network proxy appliance. It generates the appliance's native virtual
-floppy configuration, explains the required routes, and can prepare or deploy
-VMs for VMware Workstation, Hyper-V, Proxmox VE, and VMware ESXi.
+[![CI](https://github.com/johandebruinnl-dot/ProxyLite/actions/workflows/ci.yml/badge.svg)](https://github.com/johandebruinnl-dot/ProxyLite/actions/workflows/ci.yml)
 
-The repository intentionally does **not** distribute the third-party appliance
-ISO or any original configuration image. Start with the
-[project guide](ProxyAppliance/README.md), then place media you are licensed to
-use beside the configurator as described in
-[MEDIA.md](ProxyAppliance/MEDIA.md).
+Proxy Appliance Lite is a local configuration and deployment application for a
+diskless Linux network proxy appliance. It is **not** the proxy operating system
+itself. The application replaces hand-edited appliance XML with a browser-based
+network configurator, creates the native virtual-floppy configuration consumed
+at boot, and prepares or deploys the appliance VM on common hypervisors.
 
-The configurator source is MIT-licensed. Third-party appliance media is not.
+The inspected boot image follows the Veeam SureBackup virtual-lab proxy model:
+one production-facing interface, up to nine isolated interfaces, routed
+masquerade networks, and optional static IP mappings. This repository contains
+an independent MIT-licensed configurator; it does not contain or relicense the
+third-party appliance image.
 
+## What the application does
+
+- Runs a local web console on `http://127.0.0.1:8787` and keeps configuration
+  processing on the computer where it is launched.
+- Configures DHCP or static IPv4 on the front/production adapter, always
+  appliance interface `eth0`.
+- Configures one to nine isolated networks on `eth1` through `eth9`, including
+  each proxy gateway, prefix, optional DHCP pool, and DNS servers.
+- Derives sensible DHCP defaults from the gateway and prefix and updates the
+  live topology example as networks are added.
+- Configures a same-size masquerade CIDR for each isolated subnet. The
+  appliance uses one-to-one Linux `NETMAP` translation, preserving the host
+  portion of every address.
+- Optionally permits routing among isolated interfaces. They remain separated
+  when that option is disabled.
+- Creates whole-IP pinholes from unused production-side addresses to selected
+  isolated VMs. These are IP mappings, not TCP/UDP port forwards.
+- Validates overlapping networks, invalid DHCP pools, gateway conflicts,
+  masquerade-prefix mismatches, and pinholes outside their selected subnet.
+- Imports an existing appliance VFD or settings XML for its network settings
+  without copying embedded private keys or password hashes.
+- Saves editable JSON profiles and exports native `config.vfd` images: appliance
+  settings-v2 XML padded to exactly 1,474,560 bytes.
+- Displays the Windows and Linux routes required to reach each masquerade
+  network from production.
+- Produces reviewable deployment plans and portable deployment bundles, or
+  creates the appliance VM directly after an explicit confirmation phrase.
+
+The application does not install an agent inside the appliance. The appliance
+reads the VFD at boot, so a configuration change is applied by replacing the
+virtual floppy and rebooting the VM.
+
+## Network model
+
+```mermaid
+flowchart LR
+    C["Production client<br/>10.20.0.50"] -->|"route 172.31.10.0/24<br/>via 10.20.0.25"| E0["Proxy eth0<br/>10.20.0.25/24"]
+    E0 -->|"NETMAP<br/>172.31.10.40 → 172.20.10.40"| E1["Proxy eth1<br/>172.20.10.1/24"]
+    E1 --> S1["Private virtual switch A"]
+    S1 --> V1["Protected VM<br/>172.20.10.40/24<br/>gateway 172.20.10.1"]
+    E0 -->|"NETMAP<br/>172.31.20.60 → 172.20.20.60"| E2["Proxy eth2<br/>172.20.20.1/24"]
+    E2 --> S2["Private virtual switch B"]
+    S2 --> V2["Protected VM<br/>172.20.20.60/24<br/>gateway 172.20.20.1"]
+```
+
+Each isolated row needs a different private virtual switch or port group. The
+protected VM uses the proxy's isolated address as its default gateway. The
+masquerade address is an alias visible from production and is never assigned to
+the protected VM. For example, production address `172.31.10.40` maps to real
+isolated address `172.20.10.40`.
+
+See the [complete configuration and routing guide](ProxyAppliance/README.md) for
+multiple-network examples and platform-specific virtual-switch instructions.
+
+## Supported deployment targets
+
+| Target | How the configurator deploys it | Prerequisite |
+| --- | --- | --- |
+| VMware Workstation | Creates a diskless BIOS VMX, attaches the ISO and VFD, adds ordered E1000 adapters, and starts it with `vmrun` | VMware Workstation 17 with `vmrun` |
+| Microsoft Hyper-V | Creates a diskless Generation 1 VM, attaches the ISO/VFD, connects ordered vSwitches, and starts it | Windows Pro/Enterprise Hyper-V, elevated process |
+| Proxmox VE | Uploads a private deployment directory and creates a SeaBIOS/e1000 VM with `qm` | Key-based SSH and `scp` |
+| VMware ESXi/vCenter | Uploads media to a datastore and creates BIOS, CD, floppy, and E1000 devices with `govc` | `govc` and a scoped deployment account |
+
+Allocate at least 1 GB RAM. VMware Workstation 17 was tested end to end: 512 MB
+failed while unpacking the initramfs, while 1024 MB booted, obtained DHCP on
+`eth0`, and responded to ICMP. The Proxmox and ESXi adapters have automated
+tests and generate reviewable scripts, but should first be exercised against a
+disposable lab host.
+
+The configurator refuses to overwrite an existing VM or deployment directory.
+Previewing a deployment or downloading its bundle does not modify a hypervisor.
+
+## Quick start
+
+### Windows executable
+
+Download `ProxyApplianceConfigurator.exe` from a tagged-build artifact or a
+GitHub Release, place a legally obtained `hvproxy.iso` beside it, and run the
+executable. It opens the local console automatically.
+
+The executable is unsigned, so Windows may display a reputation warning. Check
+the release SHA-256 before running it.
+
+### Run from source
+
+Python 3.10 or newer is required:
+
+```powershell
+cd ProxyAppliance
+powershell -ExecutionPolicy Bypass -File .\start-configurator.ps1
+```
+
+On Linux or macOS:
+
+```sh
+cd ProxyAppliance
+./start-configurator.sh
+```
+
+Place `hvproxy.iso` in `ProxyAppliance`, or select its full path on the
+deployment page. A sample profile is available at
+[`ProxyAppliance/examples/two-network-profile.json`](ProxyAppliance/examples/two-network-profile.json).
+
+## Why the ISO, VFD, and EXE are not committed
+
+| File | Local size | Why it is excluded | Correct distribution method |
+| --- | ---: | --- | --- |
+| `hvproxy.iso` | about 104 MiB | It contains third-party appliance software whose redistribution rights are not granted by this configurator's MIT license. It also exceeds GitHub's 100 MiB regular-Git file limit. | Obtain it through a licensed source and keep it local. Git LFS is technically possible but does not solve the licensing question. |
+| `config.vfd` | exactly 1.44 MB | A VFD is deployment-specific configuration. The supplied original was found to contain a reusable RSA private key and password hashes, so publishing it would clone credentials. | Generate a fresh VFD locally for each environment. Generated images lock local accounts and omit imported SSH key material. |
+| `ProxyApplianceConfigurator.exe` | about 9.5 MiB | It is a generated, Windows-specific binary. Committing rebuilt binaries makes every build permanently enlarge Git history and provides no useful source diff. | Build it with GitHub Actions and attach the EXE plus `SHA256SUMS.txt` to a GitHub Release. |
+
+GitHub's **Build Windows executable** workflow runs manually or when a `v*` tag
+is pushed. Its artifact contains the standalone EXE, documentation, and a
+SHA-256 file, and explicitly verifies that no ISO or VFD was included. GitHub
+Actions artifacts are build outputs; for long-lived public downloads, copy the
+verified files to a Release.
+
+For private deployments where redistribution is already authorized, the local
+build script supports `-IncludeApplianceMedia`. Public builds deliberately do
+not use it. See [the media and provenance guide](ProxyAppliance/MEDIA.md).
+
+## Build and test
+
+Build the standalone Windows executable:
+
+```powershell
+cd ProxyAppliance
+powershell -ExecutionPolicy Bypass -File .\build-executable.ps1
+```
+
+Run the test suite and JavaScript syntax check from the repository root:
+
+```powershell
+python -m unittest discover -s ProxyAppliance/tests -v
+node --check ProxyAppliance/configurator/static/app.js
+```
+
+## Security and scope
+
+- IPv4 only.
+- The HTTP service binds to localhost by default; do not expose it to an
+  untrusted network.
+- Appliance accounts in newly generated VFDs are locked by default.
+- Pinholes translate an entire IP. Enforce protocol and port restrictions with
+  production firewall rules or ACLs.
+- Keep every isolated switch free of physical uplinks unless its exposure has
+  been deliberately designed and reviewed.
+- Retain the previous known-good VFD before changing a deployed appliance.
+
+See [SECURITY.md](SECURITY.md), [research and compatibility notes](ProxyAppliance/RESEARCH.md),
+and [the changelog](CHANGELOG.md) for further detail.
+
+## License
+
+The original configurator source and documentation are MIT-licensed. That
+license does not cover `hvproxy.iso`, a vendor-supplied `config.vfd`, Veeam
+software, or any other third-party media. See
+[ProxyAppliance/LICENSE-CONFIGURATOR.txt](ProxyAppliance/LICENSE-CONFIGURATOR.txt).
