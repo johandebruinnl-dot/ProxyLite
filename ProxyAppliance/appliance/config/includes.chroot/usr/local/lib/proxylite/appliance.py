@@ -61,6 +61,7 @@ class ApplianceConfig:
     dns_servers: tuple[ipaddress.IPv4Address, ...]
     interfaces: tuple[Interface, ...]
     external_gateway: ipaddress.IPv4Address | None
+    operating_mode: str
     route_internal: bool
     dhcp_pools: tuple[DhcpPool, ...] = ()
     netmaps: tuple[Netmap, ...] = ()
@@ -196,6 +197,10 @@ def parse_config_bytes(data: bytes) -> ApplianceConfig:
         pool_dns = tuple(_ipv4(item.text.strip(), f"{name} DHCP DNS") for item in node.findall("nameservers/nameserver") if item.text and item.text.strip())
         dhcp_pools.append(DhcpPool(name, start, end, mask, pool_dns))
 
+    operating_mode = _text(root, "nat/mode", "proxy").lower()
+    if operating_mode not in {"proxy", "router"}:
+        raise ApplianceConfigError(f"unsupported operating mode: {operating_mode!r}")
+
     netmaps: list[Netmap] = []
     netmap_interfaces: set[str] = set()
     for node in root.findall("nat/netmap2"):
@@ -213,8 +218,10 @@ def parse_config_bytes(data: bytes) -> ApplianceConfig:
         if inside.prefixlen != outside.prefixlen or inside != iface.address.network:
             raise ApplianceConfigError(f"{name} NETMAP networks do not match its interface prefix")
         netmaps.append(Netmap(name, inside, outside))
-    if netmap_interfaces != {item.name for item in isolated}:
-        raise ApplianceConfigError("every isolated interface must have exactly one NETMAP")
+    if operating_mode == "proxy" and netmap_interfaces != {item.name for item in isolated}:
+        raise ApplianceConfigError("every isolated interface must have exactly one NETMAP in proxy mode")
+    if operating_mode == "router" and netmaps:
+        raise ApplianceConfigError("router mode must not contain NETMAP entries")
     mapped_networks = [item.masquerade for item in netmaps]
     for index, network in enumerate(mapped_networks):
         if any(network.overlaps(other) for other in mapped_networks[index + 1:]):
@@ -237,6 +244,8 @@ def parse_config_bytes(data: bytes) -> ApplianceConfig:
             raise ApplianceConfigError(f"duplicate pinhole access address: {access_ip}")
         access_ips.add(access_ip)
         pinholes.append(Pinhole(name, isolated_ip, access_ip))
+    if operating_mode == "router" and pinholes:
+        raise ApplianceConfigError("router mode must not contain access-IP pinholes")
 
     internal = _text(root, "nat/enable_internal_routing", "false").lower() == "true"
     return ApplianceConfig(
@@ -245,6 +254,7 @@ def parse_config_bytes(data: bytes) -> ApplianceConfig:
         dns_servers=dns_servers,
         interfaces=tuple(interfaces),
         external_gateway=external_gateway,
+        operating_mode=operating_mode,
         route_internal=internal,
         dhcp_pools=tuple(dhcp_pools),
         netmaps=tuple(netmaps),
@@ -393,12 +403,12 @@ def apply_config(config: ApplianceConfig) -> None:
         _write(dnsmasq_path, dnsmasq_config(config))
         _run(["dnsmasq", f"--conf-file={dnsmasq_path}", f"--pid-file={pid_file}"])
 
-    print("ProxyLite: network appliance is ready", flush=True)
-    print(f"ProxyLite: external={config.external.name} isolated={','.join(item.name for item in config.isolated)}", flush=True)
+    print(f"ProxyLite: network appliance is ready in {config.operating_mode} mode", flush=True)
+    print(f"ProxyLite: external={config.external.name} downstream={','.join(item.name for item in config.isolated)}", flush=True)
 
 
 def config_summary(config: ApplianceConfig) -> str:
-    lines = [f"hostname={config.hostname}", f"external={config.external.name}:{'dhcp' if config.external.dhcp else config.external.address}"]
+    lines = [f"hostname={config.hostname}", f"mode={config.operating_mode}", f"external={config.external.name}:{'dhcp' if config.external.dhcp else config.external.address}"]
     lines.extend(f"isolated={item.name}:{item.address}" for item in config.isolated)
     lines.extend(f"netmap={item.masquerade}->{item.isolated}" for item in config.netmaps)
     lines.extend(f"pinhole={item.access_ip}->{item.isolated_ip}" for item in config.pinholes)

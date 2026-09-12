@@ -9,11 +9,17 @@ reads settings-v2 XML from the raw 1.44 MB virtual floppy at `/dev/fd0` and
 configures:
 
 - `eth0` with DHCP or a static production address;
-- `eth1` through `eth9` as isolated VM gateways;
-- optional DHCP service on isolated interfaces;
-- stateful forwarding with isolated-to-isolated traffic denied by default;
-- one-to-one subnet NETMAP translation; and
-- whole-IP pinhole DNAT/SNAT mappings.
+- `eth1` through `eth9` as downstream VM gateways;
+- optional DHCP service on downstream interfaces;
+- forwarding with downstream-to-downstream traffic denied by default;
+- direct Router mode with no address translation; or
+- Proxy mode with one-to-one subnet NETMAP translation and optional whole-IP
+  pinhole DNAT/SNAT mappings.
+
+The mode is read from `nat/mode` in the settings-v2 VFD. Missing mode fields
+default to `proxy` for compatibility with existing VFDs. Router mode rejects
+NETMAP and pinhole entries, flushes the managed NAT chains without adding
+translation rules, and routes the real downstream CIDRs unchanged.
 
 No SSH server, web server, persistent disk, default password, vendor key, or
 remote management agent is included. Boot status is written to the VM console

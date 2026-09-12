@@ -9,8 +9,9 @@ virtual networks.
 
 This repository contains two bootable Debian Live appliances:
 
-- **ProxyLite Open Appliance** routes protected IPv4 networks, applies
-  one-to-one masquerade mappings, and supports optional whole-IP pinholes.
+- **ProxyLite Open Appliance** can operate as a translated proxy using
+  one-to-one NETMAP aliases, or as a conventional IPv4 router that forwards
+  the real downstream subnets without NAT.
 - **tinyPinger Live CD** is a disposable graphical test VM for the protected
   side. It provides DHCP/static addressing, concurrent ping panels,
   traceroute, and LLDP advertisement/discovery.
@@ -86,8 +87,8 @@ records.
 4. Run `ProxyApplianceConfigurator.exe`. The unsigned community build may
    trigger Windows reputation protection.
 5. The configurator opens <http://127.0.0.1:8787> in the default browser.
-6. Configure the external network and each isolated network, validate the
-   profile, and export `config.vfd`.
+6. Select **Proxy / NETMAP** or **Router / direct**, configure the external and
+   downstream networks, validate the profile, and export `config.vfd`.
 7. Preview the deployment plan before creating the proxy VM.
 
 The Windows EXE does not embed either ISO or a VFD.
@@ -110,6 +111,24 @@ cd ProxyAppliance
 
 A two-network example is available at
 [`ProxyAppliance/examples/two-network-profile.json`](ProxyAppliance/examples/two-network-profile.json).
+
+## Proxy mode versus Router mode
+
+| Mode | Production route destination | Address translation | Pinholes | Best use |
+| --- | --- | --- | --- | --- |
+| **Proxy / NETMAP** | Masquerade CIDR, such as `172.31.10.0/24` | One-to-one NETMAP to real `172.20.10.0/24` | Optional whole-IP DNAT/SNAT | Labs that need distinct production-facing aliases |
+| **Router / direct** | Real downstream CIDR, such as `172.20.10.0/24` | None | Disabled | Simple routed access where the real subnet can be added upstream |
+
+Router mode is deliberately simple. A VM remains `172.20.10.40/24` with
+gateway `172.20.10.1`; the production router gets
+`172.20.10.0/24 via <ProxyLite eth0 IP>`. Packets retain their original
+source and destination addresses in both directions. Use a static or reserved
+`eth0` address and enforce access on the production firewall.
+
+The downstream VMnet, vSwitch, bridge, or port group remains separate at Layer
+2. Router mode makes it reachable at Layer 3 only where a route and firewall
+policy permit it. It does not bridge the downstream broadcast domain into
+production and it does not provide Internet masquerading.
 
 ## Network model
 
@@ -152,18 +171,23 @@ firewall rules or ACLs; it is not a port-specific forwarding rule.
 ## Configurator capabilities
 
 - DHCP or static IPv4 on front adapter `eth0`.
+- Explicit Proxy/NETMAP or Router/direct operating mode saved in the profile
+  and VFD.
 - One to nine isolated networks on `eth1` through `eth9`.
-- Gateway, prefix, masquerade CIDR, optional DHCP pool, and DNS per network.
+- Gateway, prefix, optional DHCP pool, and DNS per network; Proxy mode also
+  requires a masquerade CIDR.
 - DHCP suggestions derived from the entered gateway and prefix.
 - A live topology example that updates as networks are added.
 - Optional routing between isolated interfaces; disabled keeps them separated.
-- Whole-IP pinholes from external addresses to selected isolated hosts.
+- Whole-IP pinholes from external addresses to selected isolated hosts in
+  Proxy mode.
 - Validation for overlaps, invalid pools, gateway conflicts, mismatched
   masquerade prefixes, and out-of-subnet mappings.
 - Safe settings import from XML or VFD without copying imported private keys or
   password hashes.
 - Editable JSON profiles and exact 1,474,560-byte `config.vfd` export.
-- Windows and Linux route commands for every configured masquerade network.
+- Windows and Linux route commands for either masquerade networks or real
+  directly routed networks, depending on the selected mode.
 - Reviewable plans, offline deployment bundles, and confirmed direct
   deployment.
 

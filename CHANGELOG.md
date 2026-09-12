@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0 - 2026-09-12
+
+- Add an explicit Proxy/NETMAP or Router/direct operating-mode selector.
+- Persist the selected mode in JSON profiles and settings-v2 VFD images while
+  keeping existing profiles and VFDs in Proxy mode by default.
+- In Router mode, route real downstream CIDRs without NETMAP, DNAT, SNAT, or
+  access-IP pinholes.
+- Generate mode-correct Windows and Linux upstream route commands and update
+  the interactive topology explanation, deployment mapping, and checklist.
+- Add an importable two-network Router profile and appliance/configurator
+  regression tests.
+
 ## 0.3.0 - 2026-08-29
 
 - Add tinyPinger Live CD: a full-screen Debian/GTK protected-side test VM with

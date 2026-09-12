@@ -1,0 +1,49 @@
+{
+  "profileVersion": 1,
+  "operatingMode": "router",
+  "hostname": "lab-router-01",
+  "domain": "lab.example.com",
+  "dnsServers": [
+    "10.10.0.53"
+  ],
+  "external": {
+    "mode": "static",
+    "ip": "10.10.0.25",
+    "prefix": 24,
+    "gateway": "10.10.0.1"
+  },
+  "routeInternal": false,
+  "isolatedNetworks": [
+    {
+      "id": "servers",
+      "name": "Routed servers",
+      "gatewayIp": "172.20.10.1",
+      "prefix": 24,
+      "masqueradeCidr": "",
+      "dhcp": {
+        "enabled": true,
+        "start": "172.20.10.100",
+        "end": "172.20.10.199",
+        "dnsServers": [
+          "10.10.0.53"
+        ]
+      }
+    },
+    {
+      "id": "clients",
+      "name": "Routed clients",
+      "gatewayIp": "172.20.20.1",
+      "prefix": 24,
+      "masqueradeCidr": "",
+      "dhcp": {
+        "enabled": true,
+        "start": "172.20.20.100",
+        "end": "172.20.20.199",
+        "dnsServers": [
+          "10.10.0.53"
+        ]
+      }
+    }
+  ],
+  "pinholes": []
+}

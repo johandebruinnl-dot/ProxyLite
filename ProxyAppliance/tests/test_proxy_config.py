@@ -99,6 +99,44 @@ class ProxyConfigTests(unittest.TestCase):
         self.assertEqual(routes[0]["windows"], "route -p add 172.31.10.0 mask 255.255.255.0 10.0.0.20")
         self.assertEqual(routes[0]["linux"], "ip route add 172.31.10.0/24 via 10.0.0.20")
 
+    def test_router_mode_uses_real_subnet_and_emits_no_nat(self):
+        profile = self.profile()
+        profile["operatingMode"] = "router"
+        profile["external"] = {"mode": "static", "ip": "10.0.0.20", "prefix": 24, "gateway": "10.0.0.1"}
+        profile["isolatedNetworks"][0]["masqueradeCidr"] = ""
+        result = validate_profile(profile)
+        self.assertTrue(any("no address translation" in warning for warning in result["warnings"]))
+        root = self.parse(profile)
+        self.assertEqual(root.findtext("nat/mode"), "router")
+        self.assertIsNone(root.find("nat/netmap2"))
+        self.assertIsNone(root.find("nat/map"))
+        routes = route_plan(profile)
+        self.assertEqual(routes[0]["destination"], "172.20.10.0/24")
+        self.assertEqual(routes[0]["windows"], "route -p add 172.20.10.0 mask 255.255.255.0 10.0.0.20")
+        self.assertEqual(routes[0]["linux"], "ip route add 172.20.10.0/24 via 10.0.0.20")
+
+    def test_router_mode_rejects_pinholes(self):
+        profile = self.profile()
+        profile["operatingMode"] = "router"
+        profile["pinholes"] = [{
+            "name": "Not routed",
+            "networkId": "lab-net-1",
+            "isolatedIp": "172.20.10.99",
+            "accessIp": "10.0.0.99",
+        }]
+        with self.assertRaises(ConfigError) as caught:
+            validate_profile(profile)
+        self.assertTrue(any("only available in proxy mode" in error for error in caught.exception.errors))
+
+    def test_router_mode_round_trips_through_vfd_xml(self):
+        profile = self.profile()
+        profile["operatingMode"] = "router"
+        profile["isolatedNetworks"][0]["masqueradeCidr"] = ""
+        imported = import_config_image(build_config_image(profile))
+        self.assertEqual(imported["operatingMode"], "router")
+        self.assertEqual(imported["isolatedNetworks"][0]["gatewayIp"], "172.20.10.1")
+        self.assertEqual(imported["pinholes"], [])
+
     def test_imports_supplied_appliance_configuration_without_credentials(self):
         source = ROOT / "config.vfd"
         if not source.exists():

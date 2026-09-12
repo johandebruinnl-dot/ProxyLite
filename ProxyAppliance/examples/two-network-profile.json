@@ -1,5 +1,6 @@
 {
   "profileVersion": 1,
+  "operatingMode": "proxy",
   "hostname": "lab-proxy-01",
   "domain": "lab.example.com",
   "dnsServers": [

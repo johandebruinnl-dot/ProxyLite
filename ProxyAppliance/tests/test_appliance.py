@@ -48,6 +48,20 @@ class OpenApplianceTests(unittest.TestCase):
         self.assertTrue(any("NETMAP --to 172.20.10.0/24" in item for item in commands))
         self.assertIn("iptables -A PROXYLITE-FWD -j DROP", commands)
 
+    def test_router_mode_forwards_real_subnet_without_nat(self):
+        profile = deepcopy(DEFAULT_PROFILE)
+        profile["operatingMode"] = "router"
+        profile["isolatedNetworks"][0]["masqueradeCidr"] = ""
+        config = appliance.parse_config_bytes(build_config_xml(profile))
+        self.assertEqual(config.operating_mode, "router")
+        self.assertEqual(config.netmaps, ())
+        self.assertEqual(config.pinholes, ())
+        commands = [" ".join(item) for item in appliance.iptables_commands(config)]
+        self.assertIn("iptables -A PROXYLITE-FWD -i eth0 -o eth1 -j ACCEPT", commands)
+        self.assertIn("iptables -A PROXYLITE-FWD -i eth1 -o eth0 -j ACCEPT", commands)
+        self.assertFalse(any("-j NETMAP" in item or "-j DNAT" in item or "-j SNAT" in item for item in commands))
+        self.assertIn("mode=router", appliance.config_summary(config))
+
     def test_static_external_and_pinhole(self):
         profile = {
             **DEFAULT_PROFILE,
@@ -72,6 +86,12 @@ class OpenApplianceTests(unittest.TestCase):
         nat = root.find("nat")
         nat.append(deepcopy(nat.find("netmap2")))
         with self.assertRaisesRegex(appliance.ApplianceConfigError, "multiple NETMAP"):
+            appliance.parse_config_bytes(ET.tostring(root, encoding="utf-8"))
+
+    def test_router_mode_rejects_a_netmap_entry(self):
+        root = ET.fromstring(build_config_xml(DEFAULT_PROFILE))
+        root.find("nat/mode").text = "router"
+        with self.assertRaisesRegex(appliance.ApplianceConfigError, "must not contain NETMAP"):
             appliance.parse_config_bytes(ET.tostring(root, encoding="utf-8"))
 
 

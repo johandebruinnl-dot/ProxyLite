@@ -3,6 +3,7 @@
 let profile = null;
 let validationTimer = null;
 let capabilities = null;
+let dormantProxyPinholes = [];
 
 const $ = (selector) => document.querySelector(selector);
 const esc = (value) => String(value ?? "").replace(/[&<>'"]/g, (char) => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"})[char]);
@@ -58,9 +59,9 @@ function deriveDhcpPool(gatewayIp, prefix) {
   return {start: intToIpv4(start), end: intToIpv4(end), subnet: `${intToIpv4(subnet.network)}/${subnet.prefix}`};
 }
 
-function examplePair(network) {
+function examplePair(network, operatingMode = "proxy") {
   const real = subnetDetails(network?.gatewayIp, network?.prefix);
-  const alias = cidrDetails(network?.masqueradeCidr);
+  const alias = operatingMode === "proxy" ? cidrDetails(network?.masqueradeCidr) : real;
   if (!real || !alias) return null;
   const maxOffset = Math.min(real.last - real.network, alias.last - alias.network);
   let offset = Math.min(40, maxOffset);
@@ -90,7 +91,7 @@ function networkTemplate(item, index) {
         <label>Name<input class="network-name" value="${esc(item.name)}" autocomplete="off"></label>
         <label>Gateway IP<span class="field-help">Assigned to proxy eth${index + 1}; isolated VMs use this as their default gateway.</span><input class="network-gateway" value="${esc(item.gatewayIp)}" inputmode="decimal"></label>
         <label>Prefix<span class="field-help">Defines the real subnet shared by this proxy NIC and its private VMs.</span><input class="network-prefix" type="number" min="1" max="30" value="${esc(item.prefix)}"></label>
-        <label>Masquerade network<span class="field-help">Unique front-side alias CIDR. Do not configure these addresses on the VMs.</span><input class="network-masquerade" value="${esc(item.masqueradeCidr)}" placeholder="172.31.10.0/24"></label>
+        <label class="masquerade-field ${profile.operatingMode === "router" ? "hidden" : ""}">Masquerade network<span class="field-help">Unique front-side alias CIDR. Do not configure these addresses on the VMs.</span><input class="network-masquerade" value="${esc(item.masqueradeCidr)}" placeholder="172.31.10.0/24"></label>
       </div>
       <div class="dhcp-panel">
         <div class="dhcp-header">
@@ -131,9 +132,11 @@ function syncDhcpPool(row, {force = false} = {}) {
 function updateNetworkGuide(current) {
   const network = current.isolatedNetworks[0];
   if (!network) return;
-  const pair = examplePair(network);
+  const operatingMode = current.operatingMode === "router" ? "router" : "proxy";
+  const routerMode = operatingMode === "router";
+  const pair = examplePair(network, operatingMode);
   const real = subnetDetails(network.gatewayIp, network.prefix);
-  const alias = cidrDetails(network.masqueradeCidr);
+  const alias = routerMode ? null : cidrDetails(network.masqueradeCidr);
   const externalAddress = current.external.mode === "static" && current.external.ip
     ? `${current.external.ip}/${current.external.prefix}`
     : "DHCP address on eth0";
@@ -141,33 +144,70 @@ function updateNetworkGuide(current) {
     ? current.external.ip
     : "the reserved eth0 DHCP address";
   const realHost = pair?.realHost || "set a valid gateway";
-  const aliasHost = pair?.aliasHost || "set a valid alias CIDR";
+  const aliasHost = pair?.aliasHost || (routerMode ? realHost : "set a valid alias CIDR");
   const realHostWithPrefix = pair ? `${pair.realHost}/${network.prefix}` : realHost;
   const gatewayWithPrefix = network.gatewayIp ? `${network.gatewayIp}/${network.prefix}` : "set gateway and prefix";
+  const realCidr = real ? `${intToIpv4(real.network)}/${real.prefix}` : "set gateway and prefix";
   const aliasCidr = alias ? `${intToIpv4(alias.network)}/${alias.prefix}` : network.masqueradeCidr || "set alias CIDR";
+  const routedCidr = routerMode ? realCidr : aliasCidr;
 
   $("#guide-real-host-concept").textContent = realHostWithPrefix;
   $("#guide-gateway-concept").textContent = network.gatewayIp || "gateway required";
   $("#guide-interface-concept").textContent = "eth1";
-  $("#guide-alias-concept").textContent = aliasCidr;
-  $("#guide-client-alias").textContent = aliasHost;
-  $("#guide-route").textContent = `${aliasCidr} via ${externalNextHop}`;
+  $("#guide-third-title").textContent = routerMode ? "Direct routed subnet" : "Masquerade network";
+  $("#guide-third-description").innerHTML = routerMode
+    ? `<code id="guide-alias-concept">${esc(realCidr)}</code> is routed unchanged through the appliance. Production sees the VM's real address; no alias or address translation is used.`
+    : `<code id="guide-alias-concept">${esc(aliasCidr)}</code> is a front-side alias range—not a second VM subnet. A route sends it to <code>eth0</code>, then the proxy maps each host number to the real subnet.`;
+  $("#guide-client-purpose").innerHTML = routerMode
+    ? `Connects directly to <span id="guide-client-alias">${esc(realHost)}</span>`
+    : `Connects to alias <span id="guide-client-alias">${esc(aliasHost)}</span>`;
+  $("#guide-route").textContent = `${routedCidr} via ${externalNextHop}`;
   $("#guide-external-address").textContent = externalAddress;
-  $("#guide-translation").textContent = `${aliasHost} → ${realHost}`;
-  $("#guide-isolated-interface").textContent = "eth1 · isolated gateway";
+  $("#guide-translation-label").textContent = routerMode ? "DIRECT ROUTE" : "NETMAP";
+  $("#guide-translation").textContent = routerMode ? `${realHost} · unchanged` : `${aliasHost} → ${realHost}`;
+  $("#guide-isolated-interface").textContent = `eth1 · ${routerMode ? "downstream" : "isolated"} gateway`;
   $("#guide-isolated-gateway").textContent = gatewayWithPrefix;
   $("#guide-real-host").textContent = realHostWithPrefix;
   $("#guide-vm-gateway").textContent = network.gatewayIp || "gateway required";
-  $("#guide-callout-alias").textContent = aliasHost;
-  $("#guide-callout-real").textContent = realHost;
-  $("#guide-packet-example").setAttribute("aria-label", `A production client routes ${aliasHost} through proxy eth0 at ${externalAddress}. The proxy maps it to ${realHost} behind eth1, whose gateway is ${network.gatewayIp || "not set"}.`);
+  $("#guide-callout-title").textContent = routerMode ? "The address stays unchanged." : "The host number stays the same.";
+  $("#guide-callout-text").innerHTML = routerMode
+    ? `Production routes the real subnet <code>${esc(realCidr)}</code> through the appliance's <code>eth0</code> address. The VM remains <code>${esc(realHost)}</code> and uses <code>${esc(network.gatewayIp || "gateway required")}</code> as its gateway. There is no NETMAP or pinhole NAT.`
+    : `Alias <code id="guide-callout-alias">${esc(aliasHost)}</code> reaches real VM <code id="guide-callout-real">${esc(realHost)}</code>. Do not assign the masquerade address to the VM. Add the route on the upstream router—or on one test client—to send the alias CIDR through the proxy's <code>eth0</code> address.`;
+  $("#guide-packet-example").setAttribute("aria-label", routerMode
+    ? `A production client routes the real subnet address ${realHost} through eth0 at ${externalAddress}. The appliance forwards it unchanged behind eth1, whose gateway is ${network.gatewayIp || "not set"}.`
+    : `A production client routes ${aliasHost} through proxy eth0 at ${externalAddress}. The proxy maps it to ${realHost} behind eth1, whose gateway is ${network.gatewayIp || "not set"}.`);
+  $("#topology-mode-label").textContent = routerMode ? "direct" : "NETMAP";
+  $("#guide-rule").textContent = routerMode ? "Private at Layer 2 · reachable by routed policy" : "Never connect an isolated switch to production";
+  $("#guide-multiple-description").textContent = routerMode
+    ? "Each added row creates one more appliance NIC, one more private switch, and one real routed subnet. VMs from different rows do not share a switch."
+    : "Each added row creates one more proxy NIC, one more private switch, one real subnet, and one unique alias subnet. VMs from different rows do not share a switch.";
 
   $("#guide-branch-source").textContent = current.external.mode === "static" && current.external.ip ? externalAddress : "One production connection · eth0 DHCP";
   $("#guide-branch-lines").style.setProperty("--branch-count", String(current.isolatedNetworks.length));
   $("#guide-branch-lines").innerHTML = current.isolatedNetworks.map(() => "<span></span>").join("");
   $("#guide-branch-targets").innerHTML = current.isolatedNetworks.map((item, index) => `
-    <article><span>eth${index + 1} · ${esc(item.name || `private switch ${index + 1}`)}</span><strong>Gateway ${esc(item.gatewayIp || "required")}/${esc(item.prefix || "?")}</strong><small>Alias ${esc(item.masqueradeCidr || "required")}</small></article>`).join("");
-  $("#guide-branch-diagram").setAttribute("aria-label", `Proxy eth0 branches to ${current.isolatedNetworks.length} separate isolated network${current.isolatedNetworks.length === 1 ? "" : "s"}: ${current.isolatedNetworks.map((item, index) => `eth${index + 1} ${item.gatewayIp}/${item.prefix}, alias ${item.masqueradeCidr}`).join("; ")}.`);
+    <article><span>eth${index + 1} · ${esc(item.name || `private switch ${index + 1}`)}</span><strong>Gateway ${esc(item.gatewayIp || "required")}/${esc(item.prefix || "?")}</strong><small>${routerMode ? `Direct ${esc(subnetDetails(item.gatewayIp, item.prefix) ? `${intToIpv4(subnetDetails(item.gatewayIp, item.prefix).network)}/${item.prefix}` : "subnet required")}` : `Alias ${esc(item.masqueradeCidr || "required")}`}</small></article>`).join("");
+  $("#guide-branch-diagram").setAttribute("aria-label", `Appliance eth0 branches to ${current.isolatedNetworks.length} separate downstream network${current.isolatedNetworks.length === 1 ? "" : "s"} in ${operatingMode} mode.`);
+}
+
+function updateModeUi(current) {
+  const routerMode = current.operatingMode === "router";
+  $("#mode-badge").textContent = routerMode ? "Router mode" : "Proxy mode";
+  $("#mode-explanation").innerHTML = routerMode
+    ? "<strong>Router mode:</strong> forwards the real downstream CIDRs without NETMAP, SNAT, DNAT, or pinholes. Add those real CIDRs to the upstream router through the appliance's stable eth0 address. Production firewall policy controls who can reach them."
+    : "<strong>Proxy mode:</strong> preserves isolation behind translated alias CIDRs. Production routes each masquerade CIDR through eth0; NETMAP converts it to the real subnet. Optional whole-IP pinholes remain available.";
+  document.querySelectorAll(".masquerade-field").forEach((element) => element.classList.toggle("hidden", routerMode));
+  $("#pinholes-section").classList.toggle("hidden", routerMode);
+  $("#downstream-networks-title").textContent = routerMode ? "Downstream routed networks" : "Isolated networks";
+  $("#downstream-networks-description").innerHTML = routerMode
+    ? "NIC order matters: the first row maps to <code>eth1</code>, the second to <code>eth2</code>, and so on. Each VM uses the appliance gateway shown in its row; production reaches the real subnet through an upstream route."
+    : "NIC order matters: the first row maps to <code>eth1</code>, the second to <code>eth2</code>, and so on. Attach every row to its own private hypervisor switch.";
+  $("#route-hint").textContent = routerMode
+    ? "Add each real downstream CIDR to the upstream router through the appliance's eth0 address. A static or reserved eth0 address is strongly recommended."
+    : "Masquerade networks need a route through the appliance. Static pinhole IPs on the eth0 subnet do not.";
+  $("#deployment-route-step").textContent = routerMode
+    ? "Add the displayed real-subnet routes to clients or the upstream router, verify return routing, and then apply production firewall policy."
+    : "Add the displayed masquerade routes to clients or an upstream router, then test before exposing access IPs broadly.";
 }
 
 function pinholeTemplate(item, index) {
@@ -190,8 +230,15 @@ function pinholeTemplate(item, index) {
     </article>`;
 }
 
-function render(nextProfile) {
+function render(nextProfile, {resetDormantPinholes = false} = {}) {
   profile = structuredClone(nextProfile);
+  profile.operatingMode = profile.operatingMode === "router" ? "router" : "proxy";
+  if (profile.operatingMode === "proxy") {
+    dormantProxyPinholes = structuredClone(profile.pinholes || []);
+  } else if (resetDormantPinholes) {
+    dormantProxyPinholes = [];
+  }
+  document.querySelector(`input[name="operating-mode"][value="${profile.operatingMode}"]`).checked = true;
   $("#hostname").value = profile.hostname || "";
   $("#domain").value = profile.domain || "";
   $("#dns-servers").value = (profile.dnsServers || []).join(", ");
@@ -205,14 +252,26 @@ function render(nextProfile) {
   $("#networks").innerHTML = profile.isolatedNetworks.map(networkTemplate).join("");
   $("#pinholes").innerHTML = (profile.pinholes || []).map(pinholeTemplate).join("");
   $("#empty-pinholes").classList.toggle("hidden", Boolean(profile.pinholes?.length));
+  updateModeUi(profile);
   refreshSummary();
   if (capabilities) renderDeploymentFields();
   scheduleValidation();
 }
 
+function readPinholeRows() {
+  return [...document.querySelectorAll(".pinhole-row")].map((row, index) => ({
+    name: row.querySelector(".pinhole-name").value.trim() || `Pinhole ${index + 1}`,
+    networkId: row.querySelector(".pinhole-network").value,
+    isolatedIp: row.querySelector(".pinhole-isolated").value.trim(),
+    accessIp: row.querySelector(".pinhole-access").value.trim(),
+  }));
+}
+
 function readProfile() {
+  const operatingMode = document.querySelector('input[name="operating-mode"]:checked')?.value || "proxy";
   const current = {
     profileVersion: 1,
+    operatingMode,
     hostname: $("#hostname").value.trim(),
     domain: $("#domain").value.trim(),
     dnsServers: csv($("#dns-servers").value),
@@ -236,12 +295,7 @@ function readProfile() {
         dnsServers: csv(row.querySelector(".dhcp-dns").value),
       },
     })),
-    pinholes: [...document.querySelectorAll(".pinhole-row")].map((row, index) => ({
-      name: row.querySelector(".pinhole-name").value.trim() || `Pinhole ${index + 1}`,
-      networkId: row.querySelector(".pinhole-network").value,
-      isolatedIp: row.querySelector(".pinhole-isolated").value.trim(),
-      accessIp: row.querySelector(".pinhole-access").value.trim(),
-    })),
+    pinholes: operatingMode === "router" ? [] : readPinholeRows(),
   };
   profile = current;
   return current;
@@ -249,6 +303,7 @@ function readProfile() {
 
 function refreshSummary() {
   const current = readProfile();
+  $("#summary-mode").textContent = current.operatingMode === "router" ? "Router · direct" : "Proxy · NETMAP";
   $("#summary-external").textContent = current.external.mode === "dhcp" ? "DHCP on eth0" : `${current.external.ip || "unset"}/${current.external.prefix}`;
   $("#summary-networks").textContent = String(current.isolatedNetworks.length);
   $("#summary-pinholes").textContent = String(current.pinholes.length);
@@ -262,7 +317,7 @@ function showMessages(selector, messages) {
 }
 
 function routeMarkup(routes) {
-  if (!routes.length) return '<div class="empty-state">No masquerade routes generated.</div>';
+  if (!routes.length) return '<div class="empty-state">No client routes generated.</div>';
   return routes.map((route) => `
     <div class="route">
       <div><strong>${esc(route.network)}</strong><small> · ${esc(route.destination)}</small><code>${esc(route.windows)}</code><code>${esc(route.linux)}</code></div>
@@ -322,6 +377,20 @@ function download(blob, filename) {
 }
 
 $("#config-form").addEventListener("input", (event) => {
+  if (event.target.matches('input[name="operating-mode"]')) {
+    if (event.target.value === "router") {
+      dormantProxyPinholes = readPinholeRows();
+    }
+    const current = readProfile();
+    if (event.target.value === "proxy") {
+      current.pinholes = structuredClone(dormantProxyPinholes);
+    }
+    render(current);
+    notify(current.operatingMode === "router"
+      ? "Router mode selected. NETMAP aliases and pinholes are dormant while direct routing is active."
+      : "Proxy mode selected. Its saved alias and pinhole controls are active again.");
+    return;
+  }
   if (event.target.matches('input[name="external-mode"]')) {
     $("#external-static").classList.toggle("hidden", event.target.value !== "static");
   }
@@ -370,11 +439,13 @@ $("#networks").addEventListener("click", (event) => {
   const id = button.closest(".network-row").dataset.id;
   current.isolatedNetworks = current.isolatedNetworks.filter((item) => item.id !== id);
   current.pinholes = current.pinholes.filter((item) => item.networkId !== id);
+  dormantProxyPinholes = dormantProxyPinholes.filter((item) => item.networkId !== id);
   render(current);
 });
 
 $("#add-pinhole").addEventListener("click", () => {
   const current = readProfile();
+  if (current.operatingMode === "router") return notify("Pinholes are disabled in Router mode because addresses are routed directly.");
   if (!current.isolatedNetworks.length) return notify("Add an isolated network first.");
   current.pinholes.push({name: `Pinhole ${current.pinholes.length + 1}`, networkId: current.isolatedNetworks[0].id, isolatedIp: "", accessIp: ""});
   render(current);
@@ -423,13 +494,13 @@ $("#file-input").addEventListener("change", async (event) => {
   if (!file) return;
   try {
     if (file.name.toLowerCase().endsWith(".json")) {
-      render(JSON.parse(await file.text()));
+      render(JSON.parse(await file.text()), {resetDormantPinholes: true});
       notify("Profile imported. Validate before export.");
     } else {
       const response = await fetch("/api/import", {method: "POST", headers: {"Content-Type": "application/octet-stream"}, body: await file.arrayBuffer()});
       const result = await response.json();
       if (!response.ok) throw result;
-      render(result.profile);
+      render(result.profile, {resetDormantPinholes: true});
       showMessages("#warnings", result.warnings);
       notify("Appliance configuration imported; embedded credentials were discarded.");
     }
@@ -482,7 +553,10 @@ function mappingRows(target, externalDefault, isolatedDefault, choices = []) {
     const input = choices?.length
       ? `<select class="deploy-isolated-network">${choices.map((value) => `<option value="${esc(value)}" ${value === defaultValue ? "selected" : ""}>${esc(value)}</option>`).join("")}</select>`
       : `<input class="deploy-isolated-network" value="${esc(defaultValue || "")}" placeholder="Isolated switch / bridge / port group">`;
-    rows.push(`<div class="network-map-row"><span class="mapping-role"><strong>eth${index + 1}</strong><br>Isolated</span><label>Private hypervisor switch${input}</label><label>Gateway and alias<input value="${esc(network.gatewayIp)}/${esc(network.prefix)} · alias ${esc(network.masqueradeCidr)}" disabled></label></div>`);
+    const routeDetail = profile.operatingMode === "router"
+      ? `${network.gatewayIp}/${network.prefix} · direct routed subnet`
+      : `${network.gatewayIp}/${network.prefix} · alias ${network.masqueradeCidr}`;
+    rows.push(`<div class="network-map-row"><span class="mapping-role"><strong>eth${index + 1}</strong><br>${profile.operatingMode === "router" ? "Downstream" : "Isolated"}</span><label>Private hypervisor switch${input}</label><label>${profile.operatingMode === "router" ? "Gateway and route" : "Gateway and alias"}<input value="${esc(routeDetail)}" disabled></label></div>`);
   });
   return `<div class="network-mapping">${rows.join("")}</div>`;
 }
@@ -607,6 +681,6 @@ $("#run-deployment").addEventListener("click", async () => {
 
 fetch("/api/default")
   .then((response) => response.json())
-  .then((result) => render(result.profile))
+  .then((result) => render(result.profile, {resetDormantPinholes: true}))
   .catch(() => showMessages("#errors", ["Could not load the default profile. Restart the configurator."]));
 loadCapabilities();

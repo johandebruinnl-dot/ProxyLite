@@ -8,6 +8,7 @@ hypervisor families.
 
 The application supports:
 
+- Proxy/NETMAP mode or direct Router mode
 - DHCP or static IPv4 on the front/external adapter (`eth0`)
 - Up to nine back/isolated networks (`eth1` through `eth9`)
 - Gateway, masquerade range, and optional DHCP on each isolated network
@@ -144,7 +145,46 @@ password is placed in the child process environment and is not stored in the
 profile or bundle. Prefer a scoped deployment account and valid TLS; use the
 insecure certificate option only in a controlled lab.
 
-## How routing works
+## Choose Proxy mode or Router mode
+
+The configurator now writes an explicit operating mode into both the JSON
+profile and `config.vfd`. Existing profiles without this field remain in
+**Proxy mode**, so the change is backward-compatible.
+
+| | Proxy / NETMAP | Router / direct |
+| --- | --- | --- |
+| Production route | Alias CIDR via ProxyLite `eth0` | Real downstream CIDR via ProxyLite `eth0` |
+| Packet addresses | Translated one-to-one | Unchanged |
+| Masquerade field | Required for every network | Hidden and unused |
+| Access-IP pinholes | Available | Disabled |
+| Protected VM gateway | ProxyLite's matching `ethN` address | ProxyLite's matching `ethN` address |
+| East-west routing | Optional | Optional |
+
+For a simple routed example:
+
+```mermaid
+flowchart LR
+    C["Production client<br/>10.20.0.50"] -->|"route 172.20.10.0/24<br/>via 10.20.0.25"| E0["ProxyLite eth0<br/>10.20.0.25/24"]
+    E0 -->|"forward unchanged<br/>no NAT"| E1["ProxyLite eth1<br/>172.20.10.1/24"]
+    E1 --> S1["Private virtual switch"]
+    S1 --> V1["Protected VM<br/>172.20.10.40/24<br/>gateway 172.20.10.1"]
+```
+
+The private switch is still separate from production at Layer 2. The route
+makes the real subnet reachable at Layer 3. Production clients can reach it
+only when their router knows the route and firewall policy allows the traffic.
+Return traffic works because the protected VM sends non-local destinations to
+ProxyLite at `172.20.10.1`.
+
+Router mode does not perform NETMAP, DNAT, SNAT, or Internet masquerading.
+Configure a static or reserved `eth0` address so the upstream route has a
+stable next hop. If the existing production router cannot accept routes for the
+real downstream CIDRs, use Proxy mode instead.
+
+An importable example is available at
+[`examples/router-profile.json`](examples/router-profile.json).
+
+## How Proxy/NETMAP routing works
 
 An isolated network is not another production VLAN. It is a private virtual
 switch with no physical uplink. Attach exactly two kinds of interfaces to it:
@@ -181,7 +221,7 @@ on only one client; for normal use, put it on the upstream router so every
 authorized production client can find the alias network.
 
 The open appliance keeps the interfaces in the root namespace and enforces the
-same boundary with a dedicated stateful forwarding chain:
+selected mode with a dedicated forwarding chain:
 
 | Component | Role |
 | --- | --- |
@@ -190,6 +230,7 @@ same boundary with a dedicated stateful forwarding chain:
 | Forwarding policy | Accepts established traffic and front-to-back/back-to-front routing; drops isolated-to-isolated routing unless explicitly enabled |
 | Masquerade mapping | `NETMAP` translation from an entire routed CIDR to the corresponding isolated CIDR |
 | Access-IP pinhole | Adds an access IP to `eth0` and DNATs the entire IP to one isolated host |
+| Direct Router mode | Forwards between `eth0` and each downstream interface without any NAT rules |
 
 The optional legacy image implements its internal boundary with a `VLAB`
 network namespace and veth pair. That implementation detail differs, but the

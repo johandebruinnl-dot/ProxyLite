@@ -15,6 +15,7 @@ DHCP_OPTIONS = "-O subnet -O router -O lease -O search -O dns"
 
 DEFAULT_PROFILE: dict[str, Any] = {
     "profileVersion": PROFILE_VERSION,
+    "operatingMode": "proxy",
     "hostname": "proxy-appliance",
     "domain": "",
     "dnsServers": [],
@@ -110,7 +111,7 @@ def normalize_profile(profile: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(profile, dict):
         raise ConfigError(["The profile must be a JSON object."])
     merged = copy.deepcopy(DEFAULT_PROFILE)
-    for key in ("profileVersion", "hostname", "domain", "dnsServers", "routeInternal", "isolatedNetworks", "pinholes"):
+    for key in ("profileVersion", "operatingMode", "hostname", "domain", "dnsServers", "routeInternal", "isolatedNetworks", "pinholes"):
         if key in profile:
             merged[key] = copy.deepcopy(profile[key])
     if isinstance(profile.get("external"), dict):
@@ -126,6 +127,11 @@ def validate_profile(profile: dict[str, Any]) -> dict[str, Any]:
 
     if profile.get("profileVersion") != PROFILE_VERSION:
         errors.append(f"profileVersion must be {PROFILE_VERSION}.")
+
+    operating_mode = str(profile.get("operatingMode") or "").strip().lower()
+    if operating_mode not in {"proxy", "router"}:
+        errors.append("Operating mode must be proxy or router.")
+    profile["operatingMode"] = operating_mode
 
     profile["hostname"] = _hostname(profile.get("hostname"), errors)
     profile["domain"] = _domain(profile.get("domain"), errors)
@@ -198,11 +204,13 @@ def validate_profile(profile: dict[str, Any]) -> dict[str, Any]:
             if gateway in {inside.network_address, inside.broadcast_address}:
                 errors.append(f"{label} gateway must be a usable host address.")
             attached.append((label, inside))
-        masquerade = _network(item.get("masqueradeCidr"), f"{label} masquerade network", errors)
-        if masquerade:
-            masquerades.append((label, masquerade))
-            if inside and masquerade.prefixlen != inside.prefixlen:
-                errors.append(f"{label} masquerade prefix must match its isolated prefix for one-to-one NETMAP translation.")
+        masquerade = None
+        if operating_mode == "proxy":
+            masquerade = _network(item.get("masqueradeCidr"), f"{label} masquerade network", errors)
+            if masquerade:
+                masquerades.append((label, masquerade))
+                if inside and masquerade.prefixlen != inside.prefixlen:
+                    errors.append(f"{label} masquerade prefix must match its isolated prefix for one-to-one NETMAP translation.")
         item["gatewayIp"] = str(gateway) if gateway else str(item.get("gatewayIp") or "")
         item["prefix"] = prefix if prefix else item.get("prefix")
         item["masqueradeCidr"] = str(masquerade) if masquerade else str(item.get("masqueradeCidr") or "")
@@ -257,6 +265,8 @@ def validate_profile(profile: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(pinholes, list):
         errors.append("Pinholes must be a list.")
         pinholes = []
+    if operating_mode == "router" and pinholes:
+        errors.append("Access IP pinholes are only available in proxy mode; router mode forwards the real downstream addresses.")
     network_by_id = {item["id"]: (item, attached[index][1] if index < len(attached) else None) for index, item in enumerate(normalized_networks)}
     access_ips: set[str] = set()
     normalized_pinholes: list[dict[str, Any]] = []
@@ -295,6 +305,15 @@ def validate_profile(profile: dict[str, Any]) -> dict[str, Any]:
         normalized_pinholes.append(item)
     profile["pinholes"] = normalized_pinholes
     profile["routeInternal"] = bool(profile.get("routeInternal"))
+
+    if operating_mode == "router":
+        warnings.append(
+            "Router mode performs no address translation. Add routes for the real downstream subnets to the upstream router and enforce access with your production firewall."
+        )
+        if external["mode"] == "dhcp":
+            warnings.append(
+                "Router mode works best with a static or reserved eth0 address so upstream routes keep a stable next hop."
+            )
 
     if errors:
         raise ConfigError(errors)
@@ -364,25 +383,27 @@ def build_config_xml(profile: dict[str, Any]) -> bytes:
     _sub(host, "name", "localhost")
 
     nat = _sub(root, "nat")
+    _sub(nat, "mode", profile["operatingMode"])
     _sub(nat, "enable_internal_routing", str(profile["routeInternal"]).lower())
-    for item in profile["pinholes"]:
-        mapping = _sub(nat, "map")
-        _sub(mapping, "src", item["isolatedIp"])
-        _sub(mapping, "src_dev", device_by_id[item["networkId"]])
-        _sub(mapping, "dst", item["accessIp"])
-        _sub(mapping, "dst_dev", "eth0")
-    for item in profile["isolatedNetworks"]:
-        inside = ipaddress.ip_network(f"{item['gatewayIp']}/{item['prefix']}", strict=False)
-        masquerade = ipaddress.ip_network(item["masqueradeCidr"], strict=True)
-        mapping = _sub(nat, "netmap2")
-        source = _sub(mapping, "src_net2")
-        _sub(source, "src", inside.network_address)
-        _sub(source, "netmask", inside.netmask)
-        _sub(source, "dev", device_by_id[item["id"]])
-        destination = _sub(mapping, "dst_net2")
-        _sub(destination, "dst", masquerade.network_address)
-        _sub(destination, "netmask", masquerade.netmask)
-        _sub(destination, "dev", "eth0")
+    if profile["operatingMode"] == "proxy":
+        for item in profile["pinholes"]:
+            mapping = _sub(nat, "map")
+            _sub(mapping, "src", item["isolatedIp"])
+            _sub(mapping, "src_dev", device_by_id[item["networkId"]])
+            _sub(mapping, "dst", item["accessIp"])
+            _sub(mapping, "dst_dev", "eth0")
+        for item in profile["isolatedNetworks"]:
+            inside = ipaddress.ip_network(f"{item['gatewayIp']}/{item['prefix']}", strict=False)
+            masquerade = ipaddress.ip_network(item["masqueradeCidr"], strict=True)
+            mapping = _sub(nat, "netmap2")
+            source = _sub(mapping, "src_net2")
+            _sub(source, "src", inside.network_address)
+            _sub(source, "netmask", inside.netmask)
+            _sub(source, "dev", device_by_id[item["id"]])
+            destination = _sub(mapping, "dst_net2")
+            _sub(destination, "dst", masquerade.network_address)
+            _sub(destination, "netmask", masquerade.netmask)
+            _sub(destination, "dev", "eth0")
 
     natv6 = _sub(root, "natv6")
     _sub(natv6, "enable_internal_routing", "false")
@@ -442,13 +463,16 @@ def route_plan(profile: dict[str, Any]) -> list[dict[str, str]]:
     next_hop = normalized["external"].get("ip") or "<APPLIANCE_EXTERNAL_IP>"
     routes: list[dict[str, str]] = []
     for item in normalized["isolatedNetworks"]:
-        destination = ipaddress.ip_network(item["masqueradeCidr"])
+        if normalized["operatingMode"] == "router":
+            destination = ipaddress.ip_network(f"{item['gatewayIp']}/{item['prefix']}", strict=False)
+        else:
+            destination = ipaddress.ip_network(item["masqueradeCidr"])
         routes.append({
             "network": item["name"],
-            "destination": item["masqueradeCidr"],
+            "destination": str(destination),
             "nextHop": next_hop,
             "windows": f"route -p add {destination.network_address} mask {destination.netmask} {next_hop}",
-            "linux": f"ip route add {item['masqueradeCidr']} via {next_hop}",
+            "linux": f"ip route add {destination} via {next_hop}",
         })
     return routes
 
@@ -477,6 +501,11 @@ def import_config_image(data: bytes) -> dict[str, Any]:
         raise ConfigError(["The selected XML does not contain an appliance settings root."])
 
     profile = copy.deepcopy(DEFAULT_PROFILE)
+    declared_mode = _text(root, "nat/mode")
+    if declared_mode:
+        profile["operatingMode"] = declared_mode.lower()
+    else:
+        profile["operatingMode"] = "proxy"
     profile["hostname"] = _text(root, "network/resolv/hostname", "proxy-appliance")
     profile["domain"] = _text(root, "network/resolv/domain")
     profile["dnsServers"] = [str(node.text or "").strip() for node in root.findall("network/resolv/nameservers/nameserver")]
