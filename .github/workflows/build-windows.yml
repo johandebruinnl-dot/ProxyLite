@@ -31,7 +31,7 @@ jobs:
         run: |
           $hash = (Get-FileHash .\ProxyAppliance\dist\ProxyApplianceConfigurator.exe -Algorithm SHA256).Hash
           "$hash  ProxyApplianceConfigurator.exe" |
-            Out-File .\ProxyAppliance\dist\SHA256SUMS.txt -Encoding ascii
+            Out-File .\ProxyAppliance\dist\SHA256SUMS-windows.txt -Encoding ascii
 
       - name: Verify artifact contains no appliance media
         shell: pwsh
