@@ -2,9 +2,14 @@ name: Build Windows executable
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional existing release tag for direct upload (bypasses Actions artifact quota)"
+        required: false
+        type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -41,7 +46,16 @@ jobs:
             throw 'Windows artifact unexpectedly embeds the open appliance ISO.'
           }
 
+      - name: Upload directly to GitHub release
+        if: ${{ inputs.release_tag != '' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: gh release upload $env:RELEASE_TAG .\ProxyAppliance\dist\* --clobber
+
       - uses: actions/upload-artifact@v4
+        if: ${{ inputs.release_tag == '' }}
         with:
           name: ProxyApplianceConfigurator-windows-x64
           path: ProxyAppliance/dist/

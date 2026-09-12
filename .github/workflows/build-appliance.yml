@@ -2,9 +2,14 @@ name: Build open appliance ISO
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional existing release tag for direct upload (bypasses Actions artifact quota)"
+        required: false
+        type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -35,7 +40,15 @@ jobs:
           test -s output/PACKAGES.tsv
           ! grep -R -i -E 'hvproxy\.iso|B1C041CE8D2829B6B796D64B6B8E0C97' output --exclude='*.iso'
 
+      - name: Upload directly to GitHub release
+        if: ${{ inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: gh release upload "$RELEASE_TAG" ProxyAppliance/appliance/output/* --clobber
+
       - uses: actions/upload-artifact@v4
+        if: ${{ inputs.release_tag == '' }}
         with:
           name: ProxyLite-open-appliance-amd64
           path: ProxyAppliance/appliance/output/

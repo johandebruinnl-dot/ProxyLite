@@ -11,6 +11,8 @@
   the interactive topology explanation, deployment mapping, and checklist.
 - Add an importable two-network Router profile and appliance/configurator
   regression tests.
+- Let manual ISO and Windows builds upload directly to an existing GitHub
+  release when Actions artifact storage is unavailable.
 
 ## 0.3.0 - 2026-08-29
 
