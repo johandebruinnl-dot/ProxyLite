@@ -214,10 +214,53 @@
         <div id="empty-pinholes" class="empty-state">No direct access IPs configured. Masquerade routing still provides subnet access.</div>
       </section>
 
-      <section class="card section-card review-card">
+      <section id="router-routes-section" class="card section-card hidden">
+        <div class="section-heading">
+          <div>
+            <span class="step">05</span>
+            <h2>Downstream static routes</h2>
+            <p>Teach the appliance which networks sit beyond each directly attached transit. Add the same destination twice with different interfaces and metrics for a primary/backup path.</p>
+          </div>
+          <button id="add-static-route" class="button secondary" type="button">Add route</button>
+        </div>
+        <div class="messages warning"><strong>Failover note:</strong> the lower metric wins. The backup becomes active when the primary interface loses carrier; plain static routing cannot detect a failed remote core while its Ethernet link remains up.</div>
+        <div id="static-routes" class="stack"></div>
+        <div id="empty-static-routes" class="empty-state">No networks beyond the directly attached downstream interfaces.</div>
+      </section>
+
+      <section id="router-firewall-section" class="card section-card hidden">
         <div class="section-heading">
           <div>
             <span class="step">06</span>
+            <h2>Routed access policy</h2>
+            <p>Choose open forwarding or evaluate ordered allow/drop rules by source, destination, protocol, and port. Established reply traffic is always permitted first.</p>
+          </div>
+          <button id="add-firewall-rule" class="button secondary" type="button">Add firewall rule</button>
+        </div>
+        <div class="segmented" role="group" aria-label="Router forwarding policy">
+          <label><input type="radio" name="forward-policy" value="open"><span>Open forwarding</span></label>
+          <label><input type="radio" name="forward-policy" value="restricted"><span>Restricted / allow-list</span></label>
+        </div>
+        <p class="hint">Restricted is recommended when the appliance connects a production LAN to infrastructure management networks. Use <code>/32</code> for one exact host.</p>
+        <div id="firewall-rules" class="stack"></div>
+        <div id="empty-firewall-rules" class="empty-state">No scoped rules. With restricted forwarding, new routed connections will be blocked.</div>
+
+        <div class="dhcp-panel">
+          <label class="switch-row">
+            <span><strong>Masquerade selected Internet-bound sources</strong><small>Optional. Keeps real source IPs for preserved destinations, then NATs other traffic leaving eth0.</small></span>
+            <input id="egress-masquerade-enabled" type="checkbox" role="switch">
+          </label>
+          <div id="egress-masquerade-fields" class="field-grid two hidden">
+            <label>Downstream source CIDRs <span class="optional">comma-separated</span><span class="field-help">Example: 10.90.10.0/24, 10.90.99.0/24</span><input id="egress-source-cidrs" placeholder="10.90.99.0/24"></label>
+            <label>Preserve destination CIDRs <span class="optional">comma-separated</span><span class="field-help">Traffic here is routed without NAT, preserving switch/exporter identity.</span><input id="egress-preserve-cidrs" placeholder="192.168.2.0/24"></label>
+          </div>
+        </div>
+      </section>
+
+      <section class="card section-card review-card">
+        <div class="section-heading">
+          <div>
+            <span class="step">07</span>
             <h2>Validate and deploy</h2>
             <p>The generated file is native settings v2 XML padded to a 1.44 MB virtual floppy image.</p>
           </div>
@@ -229,7 +272,7 @@
           <div><span>Mode</span><strong id="summary-mode">—</strong></div>
           <div><span>External NIC</span><strong id="summary-external">—</strong></div>
           <div><span>Isolated NICs</span><strong id="summary-networks">—</strong></div>
-          <div><span>Pinholes</span><strong id="summary-pinholes">—</strong></div>
+          <div><span id="summary-policy-label">Pinholes</span><strong id="summary-pinholes">—</strong></div>
           <div><span>Image size</span><strong>1.44 MB</strong></div>
         </div>
         <h3>Client routes</h3>
@@ -245,7 +288,7 @@
     <section class="card section-card deployer-card">
       <div class="section-heading">
         <div>
-          <span class="step">07</span>
+          <span class="step">08</span>
           <h2>Deploy appliance VM</h2>
           <p>Build an auditable bundle or create and start the VM directly with the open ProxyLite ISO. Existing VMs and directories are never overwritten; a legacy ISO can still be selected explicitly.</p>
         </div>

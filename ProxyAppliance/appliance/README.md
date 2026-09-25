@@ -11,15 +11,18 @@ configures:
 - `eth0` with DHCP or a static production address;
 - `eth1` through `eth9` as downstream VM gateways;
 - optional DHCP service on downstream interfaces;
+- persistent static routes through selected downstream transit interfaces;
 - forwarding with downstream-to-downstream traffic denied by default;
-- direct Router mode with no address translation; or
+- direct Router mode with open or restricted scoped forwarding and optional
+  selective egress masquerade; or
 - Proxy mode with one-to-one subnet NETMAP translation and optional whole-IP
   pinhole DNAT/SNAT mappings.
 
 The mode is read from `nat/mode` in the settings-v2 VFD. Missing mode fields
 default to `proxy` for compatibility with existing VFDs. Router mode rejects
-NETMAP and pinhole entries, flushes the managed NAT chains without adding
-translation rules, and routes the real downstream CIDRs unchanged.
+NETMAP and pinhole entries, routes real downstream CIDRs unchanged, and only
+adds source NAT when explicit egress masquerade sources are configured. An
+ordered preserved-destination list bypasses that NAT for management traffic.
 
 No SSH server, web server, persistent disk, default password, vendor key, or
 remote management agent is included. Boot status is written to the VM console

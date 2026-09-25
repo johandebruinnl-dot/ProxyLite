@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0 - 2026-09-25
+
+- Add arbitrary persistent Router-mode downstream static routes with selectable
+  transit interface, next hop, and metric, including primary/backup paths.
+- Add a stateful restricted-forwarding policy with ordered allow/drop rules,
+  exact source/destination CIDRs, direction, protocol, and destination ports.
+- Add optional Router-mode egress masquerade with explicit source CIDRs and
+  preserved destination CIDRs so management telemetry retains source identity.
+- Add configurator controls, VFD import/export round-tripping, appliance
+  networkd/iptables implementation, and regression coverage for these features.
+- Document the NetworkMeNOW dual-core routed deployment and its static-route
+  failover limitation.
+
 ## 0.4.0 - 2026-09-12
 
 - Add an explicit Proxy/NETMAP or Router/direct operating-mode selector.

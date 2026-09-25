@@ -30,6 +30,28 @@ class ProxyConfigTests(unittest.TestCase):
     def parse(self, profile):
         return ET.fromstring(build_config_xml(profile))
 
+    def routed_policy_profile(self):
+        profile = self.profile()
+        profile["operatingMode"] = "router"
+        profile["external"] = {"mode": "static", "ip": "192.168.2.10", "prefix": 24, "gateway": "192.168.2.254"}
+        profile["isolatedNetworks"] = [
+            {"id": "core-01", "name": "CORE-01 transit", "gatewayIp": "10.80.0.2", "prefix": 30, "masqueradeCidr": "", "dhcp": {"enabled": False, "start": "", "end": "", "dnsServers": []}},
+            {"id": "core-02", "name": "CORE-02 transit", "gatewayIp": "10.80.0.6", "prefix": 30, "masqueradeCidr": "", "dhcp": {"enabled": False, "start": "", "end": "", "dnsServers": []}},
+        ]
+        profile["staticRoutes"] = [
+            {"name": "Management primary", "networkId": "core-01", "destinationCidr": "10.90.99.0/24", "gatewayIp": "10.80.0.1", "metric": 10},
+            {"name": "Management backup", "networkId": "core-02", "destinationCidr": "10.90.99.0/24", "gatewayIp": "10.80.0.5", "metric": 20},
+        ]
+        profile["firewall"] = {
+            "forwardPolicy": "restricted",
+            "rules": [
+                {"name": "Controller SSH", "direction": "external-to-downstream", "protocol": "tcp", "sourceCidr": "192.168.2.3/32", "destinationCidr": "10.90.99.11/32", "destinationPorts": [22]},
+                {"name": "Syslog and NetFlow", "direction": "downstream-to-external", "protocol": "udp", "sourceCidr": "10.90.99.0/24", "destinationCidr": "192.168.2.3/32", "destinationPorts": [514, 2055]},
+            ],
+            "egressMasquerade": {"enabled": True, "sourceCidrs": ["10.90.99.0/24"], "preserveDestinationCidrs": ["192.168.2.0/24"]},
+        }
+        return profile
+
     def test_default_profile_builds_exact_floppy_size(self):
         image = build_config_image(self.profile())
         self.assertEqual(len(image), FLOPPY_SIZE)
@@ -136,6 +158,33 @@ class ProxyConfigTests(unittest.TestCase):
         self.assertEqual(imported["operatingMode"], "router")
         self.assertEqual(imported["isolatedNetworks"][0]["gatewayIp"], "172.20.10.1")
         self.assertEqual(imported["pinholes"], [])
+
+    def test_router_mode_emits_static_routes_scoped_rules_and_selective_masquerade(self):
+        profile = self.routed_policy_profile()
+        root = self.parse(profile)
+        routes = root.findall("network/static_routes/route")
+        self.assertEqual(len(routes), 2)
+        self.assertEqual(routes[0].findtext("destination"), "10.90.99.0/24")
+        self.assertEqual(routes[0].findtext("gateway"), "10.80.0.1")
+        self.assertEqual(routes[0].findtext("dev"), "eth1")
+        self.assertEqual(routes[1].findtext("metric"), "20")
+        self.assertEqual(root.findtext("firewall/forward_policy"), "restricted")
+        self.assertEqual(root.findtext("firewall/rules/rule/source"), "192.168.2.3/32")
+        self.assertEqual(root.findtext("firewall/rules/rule/destination"), "10.90.99.11/32")
+        self.assertEqual(root.findtext("firewall/egress_masquerade/sources/source"), "10.90.99.0/24")
+        self.assertEqual(root.findtext("firewall/egress_masquerade/preserved_destinations/destination"), "192.168.2.0/24")
+        client_routes = route_plan(profile)
+        self.assertEqual(sum(item["destination"] == "10.90.99.0/24" for item in client_routes), 1)
+        imported = import_config_image(build_config_image(profile))
+        self.assertEqual(imported["staticRoutes"], validate_profile(profile)["profile"]["staticRoutes"])
+        self.assertEqual(imported["firewall"], validate_profile(profile)["profile"]["firewall"])
+
+    def test_static_route_gateway_must_be_on_selected_transit_network(self):
+        profile = self.routed_policy_profile()
+        profile["staticRoutes"][0]["gatewayIp"] = "10.80.99.1"
+        with self.assertRaises(ConfigError) as caught:
+            validate_profile(profile)
+        self.assertTrue(any("selected downstream interface subnet" in error for error in caught.exception.errors))
 
     def test_imports_supplied_appliance_configuration_without_credentials(self):
         source = ROOT / "config.vfd"

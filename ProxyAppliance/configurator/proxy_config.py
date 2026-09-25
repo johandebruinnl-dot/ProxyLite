@@ -26,6 +26,16 @@ DEFAULT_PROFILE: dict[str, Any] = {
         "gateway": "",
     },
     "routeInternal": False,
+    "staticRoutes": [],
+    "firewall": {
+        "forwardPolicy": "open",
+        "rules": [],
+        "egressMasquerade": {
+            "enabled": False,
+            "sourceCidrs": [],
+            "preserveDestinationCidrs": [],
+        },
+    },
     "isolatedNetworks": [
         {
             "id": "lab-net-1",
@@ -93,6 +103,37 @@ def _network(value: Any, label: str, errors: list[str]) -> ipaddress.IPv4Network
         return None
 
 
+def _cidr(value: Any, label: str, errors: list[str]) -> ipaddress.IPv4Network | None:
+    try:
+        network = ipaddress.ip_network(str(value).strip(), strict=True)
+        if network.version != 4:
+            raise ValueError
+        return network
+    except ValueError:
+        errors.append(f"{label} must be an IPv4 network in canonical CIDR form, for example 192.168.2.3/32.")
+        return None
+
+
+def _ports(value: Any, label: str, errors: list[str]) -> list[int]:
+    if not isinstance(value, list):
+        errors.append(f"{label} must be a list of TCP or UDP destination ports.")
+        return []
+    ports: list[int] = []
+    for raw in value:
+        try:
+            port = int(raw)
+            if not 1 <= port <= 65535:
+                raise ValueError
+        except (TypeError, ValueError):
+            errors.append(f"{label} contains an invalid port; use values from 1 through 65535.")
+            continue
+        if port not in ports:
+            ports.append(port)
+    if len(ports) > 32:
+        errors.append(f"{label} supports at most 32 ports per rule.")
+    return ports
+
+
 def _hostname(value: Any, errors: list[str]) -> str:
     hostname = _required_text(value, "Hostname", errors)
     if hostname and (len(hostname) > 60 or not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,58}[A-Za-z0-9])?", hostname)):
@@ -111,11 +152,17 @@ def normalize_profile(profile: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(profile, dict):
         raise ConfigError(["The profile must be a JSON object."])
     merged = copy.deepcopy(DEFAULT_PROFILE)
-    for key in ("profileVersion", "operatingMode", "hostname", "domain", "dnsServers", "routeInternal", "isolatedNetworks", "pinholes"):
+    for key in ("profileVersion", "operatingMode", "hostname", "domain", "dnsServers", "routeInternal", "staticRoutes", "isolatedNetworks", "pinholes"):
         if key in profile:
             merged[key] = copy.deepcopy(profile[key])
     if isinstance(profile.get("external"), dict):
         merged["external"].update(copy.deepcopy(profile["external"]))
+    if isinstance(profile.get("firewall"), dict):
+        firewall = copy.deepcopy(profile["firewall"])
+        egress = firewall.pop("egressMasquerade", None)
+        merged["firewall"].update(firewall)
+        if isinstance(egress, dict):
+            merged["firewall"]["egressMasquerade"].update(egress)
     return merged
 
 
@@ -182,6 +229,7 @@ def validate_profile(profile: dict[str, Any]) -> dict[str, Any]:
 
     ids: set[str] = set()
     attached: list[tuple[str, ipaddress.IPv4Network]] = []
+    inside_by_id: dict[str, ipaddress.IPv4Network] = {}
     masquerades: list[tuple[str, ipaddress.IPv4Network]] = []
     normalized_networks: list[dict[str, Any]] = []
     for index, raw in enumerate(networks, 1):
@@ -204,6 +252,7 @@ def validate_profile(profile: dict[str, Any]) -> dict[str, Any]:
             if gateway in {inside.network_address, inside.broadcast_address}:
                 errors.append(f"{label} gateway must be a usable host address.")
             attached.append((label, inside))
+            inside_by_id[network_id] = inside
         masquerade = None
         if operating_mode == "proxy":
             masquerade = _network(item.get("masqueradeCidr"), f"{label} masquerade network", errors)
@@ -267,7 +316,7 @@ def validate_profile(profile: dict[str, Any]) -> dict[str, Any]:
         pinholes = []
     if operating_mode == "router" and pinholes:
         errors.append("Access IP pinholes are only available in proxy mode; router mode forwards the real downstream addresses.")
-    network_by_id = {item["id"]: (item, attached[index][1] if index < len(attached) else None) for index, item in enumerate(normalized_networks)}
+    network_by_id = {item["id"]: (item, inside_by_id.get(item["id"])) for item in normalized_networks}
     access_ips: set[str] = set()
     normalized_pinholes: list[dict[str, Any]] = []
     for index, raw in enumerate(pinholes, 1):
@@ -304,12 +353,163 @@ def validate_profile(profile: dict[str, Any]) -> dict[str, Any]:
                 errors.append(f"{label} access IP cannot be the external gateway.")
         normalized_pinholes.append(item)
     profile["pinholes"] = normalized_pinholes
+
+    static_routes = profile.get("staticRoutes")
+    if not isinstance(static_routes, list):
+        errors.append("Static routes must be a list.")
+        static_routes = []
+    normalized_routes: list[dict[str, Any]] = []
+    route_keys: set[tuple[str, str, str]] = set()
+    destination_metrics: set[tuple[str, int]] = set()
+    routed_networks: list[ipaddress.IPv4Network] = []
+    for index, raw in enumerate(static_routes, 1):
+        label = f"Static route {index}"
+        if not isinstance(raw, dict):
+            errors.append(f"{label} must be an object.")
+            continue
+        item = copy.deepcopy(raw)
+        item["name"] = str(item.get("name") or label).strip()
+        network_id = _required_text(item.get("networkId"), f"{label} interface", errors)
+        destination = _cidr(item.get("destinationCidr"), f"{label} destination", errors)
+        gateway = _ipv4(item.get("gatewayIp"), f"{label} gateway", errors)
+        try:
+            metric = int(item.get("metric", 100))
+            if not 1 <= metric <= 32767:
+                raise ValueError
+        except (TypeError, ValueError):
+            errors.append(f"{label} metric must be between 1 and 32767.")
+            metric = 100
+        selected = inside_by_id.get(network_id)
+        if network_id not in network_by_id:
+            errors.append(f"{label} refers to an unknown downstream interface.")
+        elif selected and gateway:
+            appliance_ip = ipaddress.ip_address(network_by_id[network_id][0]["gatewayIp"])
+            if gateway not in selected:
+                errors.append(f"{label} gateway must be on the selected downstream interface subnet.")
+            elif gateway == appliance_ip:
+                errors.append(f"{label} gateway cannot be the appliance interface address.")
+        if destination:
+            if any(destination.overlaps(network) for _, network in attached):
+                errors.append(f"{label} destination overlaps a directly attached downstream subnet.")
+            if external_network and destination.overlaps(external_network):
+                errors.append(f"{label} destination overlaps the external subnet.")
+            routed_networks.append(destination)
+        if destination and gateway:
+            key = (str(destination), str(gateway), network_id)
+            if key in route_keys:
+                errors.append(f"{label} duplicates another static route.")
+            route_keys.add(key)
+            metric_key = (str(destination), metric)
+            if metric_key in destination_metrics:
+                errors.append(f"{label} uses the same destination and metric as another route; use distinct metrics for deterministic primary/backup routing.")
+            destination_metrics.add(metric_key)
+        item.update({
+            "networkId": network_id,
+            "destinationCidr": str(destination) if destination else str(item.get("destinationCidr") or ""),
+            "gatewayIp": str(gateway) if gateway else str(item.get("gatewayIp") or ""),
+            "metric": metric,
+        })
+        normalized_routes.append(item)
+    profile["staticRoutes"] = normalized_routes
+
+    firewall = profile.get("firewall")
+    if not isinstance(firewall, dict):
+        errors.append("Firewall settings must be an object.")
+        firewall = copy.deepcopy(DEFAULT_PROFILE["firewall"])
+    forward_policy = str(firewall.get("forwardPolicy") or "open").strip().lower()
+    if forward_policy not in {"open", "restricted"}:
+        errors.append("Firewall forward policy must be open or restricted.")
+    rules = firewall.get("rules", [])
+    if not isinstance(rules, list):
+        errors.append("Firewall rules must be a list.")
+        rules = []
+    normalized_rules: list[dict[str, Any]] = []
+    for index, raw in enumerate(rules, 1):
+        label = f"Firewall rule {index}"
+        if not isinstance(raw, dict):
+            errors.append(f"{label} must be an object.")
+            continue
+        item = copy.deepcopy(raw)
+        item["name"] = str(item.get("name") or label).strip()
+        action = str(item.get("action") or "allow").strip().lower()
+        if action not in {"allow", "drop"}:
+            errors.append(f"{label} action must be allow or drop.")
+        direction = str(item.get("direction") or "").strip().lower()
+        if direction not in {"external-to-downstream", "downstream-to-external"}:
+            errors.append(f"{label} direction must be external-to-downstream or downstream-to-external.")
+        protocol = str(item.get("protocol") or "").strip().lower()
+        if protocol not in {"tcp", "udp", "icmp", "any"}:
+            errors.append(f"{label} protocol must be tcp, udp, icmp, or any.")
+        source = _cidr(item.get("sourceCidr"), f"{label} source", errors)
+        destination = _cidr(item.get("destinationCidr"), f"{label} destination", errors)
+        ports = _ports(item.get("destinationPorts", []), f"{label} destination ports", errors)
+        if protocol not in {"tcp", "udp"} and ports:
+            errors.append(f"{label} destination ports are only valid for TCP or UDP.")
+        item.update({
+            "action": action,
+            "direction": direction,
+            "protocol": protocol,
+            "sourceCidr": str(source) if source else str(item.get("sourceCidr") or ""),
+            "destinationCidr": str(destination) if destination else str(item.get("destinationCidr") or ""),
+            "destinationPorts": ports,
+        })
+        normalized_rules.append(item)
+
+    egress = firewall.get("egressMasquerade")
+    if not isinstance(egress, dict):
+        errors.append("Egress masquerade settings must be an object.")
+        egress = {}
+    egress_enabled = bool(egress.get("enabled"))
+    normalized_sources: list[str] = []
+    source_values = egress.get("sourceCidrs", [])
+    if not isinstance(source_values, list):
+        errors.append("Egress masquerade source CIDRs must be a list.")
+        source_values = []
+    available_downstream = [network for _, network in attached] + routed_networks
+    for index, value in enumerate(source_values, 1):
+        source = _cidr(value, f"Egress masquerade source {index}", errors)
+        if source:
+            if available_downstream and not any(source.subnet_of(network) for network in available_downstream):
+                errors.append(f"Egress masquerade source {index} is not contained in an attached or statically routed downstream network.")
+            normalized_sources.append(str(source))
+    normalized_preserve: list[str] = []
+    preserve_values = egress.get("preserveDestinationCidrs", [])
+    if not isinstance(preserve_values, list):
+        errors.append("Egress masquerade preserved destination CIDRs must be a list.")
+        preserve_values = []
+    for index, value in enumerate(preserve_values, 1):
+        destination = _cidr(value, f"Preserved destination {index}", errors)
+        if destination:
+            normalized_preserve.append(str(destination))
+    if egress_enabled and not normalized_sources:
+        errors.append("Enable at least one downstream source CIDR when egress masquerade is enabled.")
+    if operating_mode != "router" and (forward_policy != "open" or normalized_rules or egress_enabled):
+        errors.append("Scoped firewall rules and egress masquerade are available only in Router mode.")
+    if forward_policy == "open" and normalized_rules:
+        errors.append("Select the restricted forward policy before adding scoped firewall rules.")
+    if forward_policy == "restricted" and not normalized_rules:
+        warnings.append("Restricted forwarding has no allow rules; all new forwarded traffic will be blocked.")
+    firewall = {
+        "forwardPolicy": forward_policy,
+        "rules": normalized_rules,
+        "egressMasquerade": {
+            "enabled": egress_enabled,
+            "sourceCidrs": normalized_sources,
+            "preserveDestinationCidrs": normalized_preserve,
+        },
+    }
+    profile["firewall"] = firewall
     profile["routeInternal"] = bool(profile.get("routeInternal"))
 
     if operating_mode == "router":
-        warnings.append(
-            "Router mode performs no address translation. Add routes for the real downstream subnets to the upstream router and enforce access with your production firewall."
-        )
+        if firewall["egressMasquerade"]["enabled"]:
+            warnings.append(
+                "Router mode preserves real downstream addresses for routed destinations, but Internet-bound traffic from the selected source CIDRs will be masqueraded after preserved destinations are excluded."
+            )
+        else:
+            warnings.append(
+                "Router mode performs no address translation. Add routes for the real downstream subnets to the upstream router and enforce access with your production firewall."
+            )
         if external["mode"] == "dhcp":
             warnings.append(
                 "Router mode works best with a static or reserved eth0 address so upstream routes keep a stable next hop."
@@ -362,6 +562,10 @@ def build_config_xml(profile: dict[str, Any]) -> bytes:
         device = f"eth{index}"
         device_by_id[item["id"]] = device
         iface = _sub(network, "iface")
+        # These metadata fields are ignored by the appliance runtime, but let
+        # the configurator round-trip stable interface references and labels.
+        _sub(iface, "id", item["id"])
+        _sub(iface, "name", item["name"])
         _sub(iface, "dev", device)
         ipconf = _sub(iface, "ipconf")
         _sub(ipconf, "ip", item["gatewayIp"])
@@ -370,6 +574,14 @@ def build_config_xml(profile: dict[str, Any]) -> bytes:
     routes = _sub(network, "routes")
     if external["mode"] == "static" and external.get("gateway"):
         _sub(routes, "route", external["gateway"])
+    static_routes = _sub(network, "static_routes")
+    for item in profile["staticRoutes"]:
+        route = _sub(static_routes, "route")
+        _sub(route, "name", item["name"])
+        _sub(route, "destination", item["destinationCidr"])
+        _sub(route, "gateway", item["gatewayIp"])
+        _sub(route, "dev", device_by_id[item["networkId"]])
+        _sub(route, "metric", item["metric"])
     _sub(network, "routesv6")
     resolv = _sub(network, "resolv")
     _sub(resolv, "hostname", profile["hostname"])
@@ -404,6 +616,30 @@ def build_config_xml(profile: dict[str, Any]) -> bytes:
             _sub(destination, "dst", masquerade.network_address)
             _sub(destination, "netmask", masquerade.netmask)
             _sub(destination, "dev", "eth0")
+
+    firewall = _sub(root, "firewall")
+    _sub(firewall, "forward_policy", profile["firewall"]["forwardPolicy"])
+    rules = _sub(firewall, "rules")
+    for item in profile["firewall"]["rules"]:
+        rule = _sub(rules, "rule")
+        _sub(rule, "name", item["name"])
+        _sub(rule, "action", item["action"])
+        _sub(rule, "direction", item["direction"])
+        _sub(rule, "protocol", item["protocol"])
+        _sub(rule, "source", item["sourceCidr"])
+        _sub(rule, "destination", item["destinationCidr"])
+        ports = _sub(rule, "destination_ports")
+        for port in item["destinationPorts"]:
+            _sub(ports, "port", port)
+    egress_profile = profile["firewall"]["egressMasquerade"]
+    egress = _sub(firewall, "egress_masquerade")
+    _sub(egress, "enabled", str(egress_profile["enabled"]).lower())
+    sources = _sub(egress, "sources")
+    for source in egress_profile["sourceCidrs"]:
+        _sub(sources, "source", source)
+    preserved = _sub(egress, "preserved_destinations")
+    for destination in egress_profile["preserveDestinationCidrs"]:
+        _sub(preserved, "destination", destination)
 
     natv6 = _sub(root, "natv6")
     _sub(natv6, "enable_internal_routing", "false")
@@ -462,11 +698,13 @@ def route_plan(profile: dict[str, Any]) -> list[dict[str, str]]:
     normalized = validate_profile(profile)["profile"]
     next_hop = normalized["external"].get("ip") or "<APPLIANCE_EXTERNAL_IP>"
     routes: list[dict[str, str]] = []
+    seen: set[str] = set()
     for item in normalized["isolatedNetworks"]:
         if normalized["operatingMode"] == "router":
             destination = ipaddress.ip_network(f"{item['gatewayIp']}/{item['prefix']}", strict=False)
         else:
             destination = ipaddress.ip_network(item["masqueradeCidr"])
+        seen.add(str(destination))
         routes.append({
             "network": item["name"],
             "destination": str(destination),
@@ -474,6 +712,19 @@ def route_plan(profile: dict[str, Any]) -> list[dict[str, str]]:
             "windows": f"route -p add {destination.network_address} mask {destination.netmask} {next_hop}",
             "linux": f"ip route add {destination} via {next_hop}",
         })
+    if normalized["operatingMode"] == "router":
+        for item in normalized["staticRoutes"]:
+            destination = ipaddress.ip_network(item["destinationCidr"])
+            if str(destination) in seen:
+                continue
+            seen.add(str(destination))
+            routes.append({
+                "network": item["name"],
+                "destination": str(destination),
+                "nextHop": next_hop,
+                "windows": f"route -p add {destination.network_address} mask {destination.netmask} {next_hop}",
+                "linux": f"ip route add {destination} via {next_hop}",
+            })
     return routes
 
 
@@ -538,22 +789,22 @@ def import_config_image(data: bytes) -> dict[str, Any]:
     )
     for index, node in enumerate(interfaces, 1):
         device = _text(node, "dev")
-        network_id = f"lab-net-{index}"
+        network_id = _text(node, "id", f"lab-net-{index}")
         device_to_id[device] = network_id
         gateway = _text(node, "ipconf/ip")
         prefix = _prefix_from_mask(_text(node, "ipconf/netmask"))
         masquerade = mappings.get(device)
-        if masquerade is None:
+        if masquerade is None and profile["operatingMode"] == "proxy":
             inside = ipaddress.ip_network(f"{gateway}/{prefix}", strict=False)
             second = 31 if inside.network_address.packed[1] != 31 else 30
             masquerade = ipaddress.ip_network(f"172.{second}.{inside.network_address.packed[2]}.{inside.network_address.packed[3]}/{prefix}", strict=False)
         dhcp_node = dhcp_by_device.get(device)
         isolated.append({
             "id": network_id,
-            "name": f"Isolated network {index}",
+            "name": _text(node, "name", f"Isolated network {index}"),
             "gatewayIp": gateway,
             "prefix": prefix,
-            "masqueradeCidr": str(masquerade),
+            "masqueradeCidr": str(masquerade) if masquerade is not None else "",
             "dhcp": {
                 "enabled": dhcp_node is not None,
                 "start": _text(dhcp_node, "start") if dhcp_node is not None else "",
@@ -562,6 +813,41 @@ def import_config_image(data: bytes) -> dict[str, Any]:
             },
         })
     profile["isolatedNetworks"] = isolated
+
+    static_routes: list[dict[str, Any]] = []
+    for index, node in enumerate(root.findall("network/static_routes/route"), 1):
+        device = _text(node, "dev")
+        if device not in device_to_id:
+            continue
+        static_routes.append({
+            "name": _text(node, "name", f"Imported route {index}"),
+            "networkId": device_to_id[device],
+            "destinationCidr": _text(node, "destination"),
+            "gatewayIp": _text(node, "gateway"),
+            "metric": _text(node, "metric", "100"),
+        })
+    profile["staticRoutes"] = static_routes
+
+    firewall_rules: list[dict[str, Any]] = []
+    for index, node in enumerate(root.findall("firewall/rules/rule"), 1):
+        firewall_rules.append({
+            "name": _text(node, "name", f"Imported firewall rule {index}"),
+            "action": _text(node, "action", "allow"),
+            "direction": _text(node, "direction"),
+            "protocol": _text(node, "protocol"),
+            "sourceCidr": _text(node, "source"),
+            "destinationCidr": _text(node, "destination"),
+            "destinationPorts": [str(port.text or "").strip() for port in node.findall("destination_ports/port") if str(port.text or "").strip()],
+        })
+    profile["firewall"] = {
+        "forwardPolicy": _text(root, "firewall/forward_policy", "open"),
+        "rules": firewall_rules,
+        "egressMasquerade": {
+            "enabled": _text(root, "firewall/egress_masquerade/enabled", "false").lower() == "true",
+            "sourceCidrs": [str(item.text or "").strip() for item in root.findall("firewall/egress_masquerade/sources/source") if str(item.text or "").strip()],
+            "preserveDestinationCidrs": [str(item.text or "").strip() for item in root.findall("firewall/egress_masquerade/preserved_destinations/destination") if str(item.text or "").strip()],
+        },
+    }
 
     pinholes: list[dict[str, Any]] = []
     for index, node in enumerate(root.findall("nat/map"), 1):

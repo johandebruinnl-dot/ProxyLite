@@ -117,18 +117,20 @@ A two-network example is available at
 | Mode | Production route destination | Address translation | Pinholes | Best use |
 | --- | --- | --- | --- | --- |
 | **Proxy / NETMAP** | Masquerade CIDR, such as `172.31.10.0/24` | One-to-one NETMAP to real `172.20.10.0/24` | Optional whole-IP DNAT/SNAT | Labs that need distinct production-facing aliases |
-| **Router / direct** | Real downstream CIDR, such as `172.20.10.0/24` | None | Disabled | Simple routed access where the real subnet can be added upstream |
+| **Router / direct** | Real attached or statically routed downstream CIDR | None by default; optional selective egress masquerade | Scoped allow rules | Routed infrastructure with controlled management access |
 
 Router mode is deliberately simple. A VM remains `172.20.10.40/24` with
 gateway `172.20.10.1`; the production router gets
 `172.20.10.0/24 via <ProxyLite eth0 IP>`. Packets retain their original
 source and destination addresses in both directions. Use a static or reserved
-`eth0` address and enforce access on the production firewall.
+`eth0` address. The configurator can either forward openly or enforce scoped
+stateful allow rules on the appliance.
 
 The downstream VMnet, vSwitch, bridge, or port group remains separate at Layer
 2. Router mode makes it reachable at Layer 3 only where a route and firewall
 policy permit it. It does not bridge the downstream broadcast domain into
-production and it does not provide Internet masquerading.
+production. Optional Internet masquerade can be limited to selected downstream
+source CIDRs while preserving production/controller destinations without NAT.
 
 ## Network model
 
@@ -181,6 +183,12 @@ firewall rules or ACLs; it is not a port-specific forwarding rule.
 - Optional routing between isolated interfaces; disabled keeps them separated.
 - Whole-IP pinholes from external addresses to selected isolated hosts in
   Proxy mode.
+- Persistent Router-mode routes for networks beyond a directly attached
+  transit, with independent next hops and metrics for primary/backup paths.
+- Router-mode open or restricted stateful forwarding with ordered allow/drop
+  rules scoped by direction, source/destination CIDRs, protocol, and ports.
+- Optional egress masquerade for selected routed sources with explicit
+  no-NAT destination CIDRs to preserve management and telemetry identities.
 - Validation for overlaps, invalid pools, gateway conflicts, mismatched
   masquerade prefixes, and out-of-subnet mappings.
 - Safe settings import from XML or VFD without copying imported private keys or

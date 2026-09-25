@@ -2,8 +2,13 @@
 
 let profile = null;
 let validationTimer = null;
+let validationEpoch = 0;
 let capabilities = null;
 let dormantProxyPinholes = [];
+let dormantRouterPolicy = {
+  staticRoutes: [],
+  firewall: {forwardPolicy: "open", rules: [], egressMasquerade: {enabled: false, sourceCidrs: [], preserveDestinationCidrs: []}},
+};
 
 const $ = (selector) => document.querySelector(selector);
 const esc = (value) => String(value ?? "").replace(/[&<>'"]/g, (char) => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"})[char]);
@@ -194,10 +199,12 @@ function updateModeUi(current) {
   const routerMode = current.operatingMode === "router";
   $("#mode-badge").textContent = routerMode ? "Router mode" : "Proxy mode";
   $("#mode-explanation").innerHTML = routerMode
-    ? "<strong>Router mode:</strong> forwards the real downstream CIDRs without NETMAP, SNAT, DNAT, or pinholes. Add those real CIDRs to the upstream router through the appliance's stable eth0 address. Production firewall policy controls who can reach them."
+    ? "<strong>Router mode:</strong> forwards real downstream CIDRs without NETMAP or access-IP pinholes. Add upstream routes through the appliance's stable eth0 address, optionally add routes beyond transit peers, and choose open or restricted forwarding. Selective Internet masquerade is available without NATing preserved management destinations."
     : "<strong>Proxy mode:</strong> preserves isolation behind translated alias CIDRs. Production routes each masquerade CIDR through eth0; NETMAP converts it to the real subnet. Optional whole-IP pinholes remain available.";
   document.querySelectorAll(".masquerade-field").forEach((element) => element.classList.toggle("hidden", routerMode));
   $("#pinholes-section").classList.toggle("hidden", routerMode);
+  $("#router-routes-section").classList.toggle("hidden", !routerMode);
+  $("#router-firewall-section").classList.toggle("hidden", !routerMode);
   $("#downstream-networks-title").textContent = routerMode ? "Downstream routed networks" : "Isolated networks";
   $("#downstream-networks-description").innerHTML = routerMode
     ? "NIC order matters: the first row maps to <code>eth1</code>, the second to <code>eth2</code>, and so on. Each VM uses the appliance gateway shown in its row; production reaches the real subnet through an upstream route."
@@ -230,6 +237,88 @@ function pinholeTemplate(item, index) {
     </article>`;
 }
 
+function downstreamOptions(selected) {
+  return profile.isolatedNetworks.map((network, networkIndex) =>
+    `<option value="${esc(network.id)}" ${network.id === selected ? "selected" : ""}>eth${networkIndex + 1} · ${esc(network.name)}</option>`
+  ).join("");
+}
+
+function staticRouteTemplate(item, index) {
+  return `
+    <article class="subcard static-route-row">
+      <div class="subcard-header">
+        <div class="subcard-title"><span class="interface-tag">ROUTE</span><strong>${esc(item.name || `Static route ${index + 1}`)}</strong></div>
+        <button class="button danger remove-static-route" type="button">Remove</button>
+      </div>
+      <div class="field-grid four">
+        <label>Label<input class="static-route-name" value="${esc(item.name || "")}" autocomplete="off"></label>
+        <label>Transit interface<select class="static-route-network">${downstreamOptions(item.networkId)}</select></label>
+        <label>Destination CIDR<input class="static-route-destination" value="${esc(item.destinationCidr || "")}" placeholder="10.90.99.0/24"></label>
+        <label>Next-hop gateway<input class="static-route-gateway" value="${esc(item.gatewayIp || "")}" placeholder="10.80.0.1"></label>
+        <label>Metric<span class="field-help">Lower is preferred.</span><input class="static-route-metric" type="number" min="1" max="32767" value="${esc(item.metric ?? 100)}"></label>
+      </div>
+    </article>`;
+}
+
+function firewallRuleTemplate(item, index) {
+  const action = item.action || "allow";
+  const direction = item.direction || "external-to-downstream";
+  const protocol = item.protocol || "tcp";
+  return `
+    <article class="subcard firewall-rule-row">
+      <div class="subcard-header">
+        <div class="subcard-title"><span class="interface-tag">${action === "drop" ? "DROP" : "ALLOW"}</span><strong>${esc(item.name || `Firewall rule ${index + 1}`)}</strong></div>
+        <button class="button danger remove-firewall-rule" type="button">Remove</button>
+      </div>
+      <div class="field-grid four">
+        <label>Label<input class="firewall-rule-name" value="${esc(item.name || "")}" autocomplete="off"></label>
+        <label>Action<select class="firewall-rule-action"><option value="allow" ${action === "allow" ? "selected" : ""}>Allow</option><option value="drop" ${action === "drop" ? "selected" : ""}>Drop</option></select></label>
+        <label>Direction<select class="firewall-rule-direction"><option value="external-to-downstream" ${direction === "external-to-downstream" ? "selected" : ""}>External → downstream</option><option value="downstream-to-external" ${direction === "downstream-to-external" ? "selected" : ""}>Downstream → external</option></select></label>
+        <label>Protocol<select class="firewall-rule-protocol"><option value="tcp" ${protocol === "tcp" ? "selected" : ""}>TCP</option><option value="udp" ${protocol === "udp" ? "selected" : ""}>UDP</option><option value="icmp" ${protocol === "icmp" ? "selected" : ""}>ICMP</option><option value="any" ${protocol === "any" ? "selected" : ""}>Any IP protocol</option></select></label>
+        <label>Source CIDR<span class="field-help">Use /32 for one host.</span><input class="firewall-rule-source" value="${esc(item.sourceCidr || "")}" placeholder="192.168.2.3/32"></label>
+        <label>Destination CIDR<span class="field-help">Use /32 for one host.</span><input class="firewall-rule-destination" value="${esc(item.destinationCidr || "")}" placeholder="10.90.99.11/32"></label>
+        <label>Destination ports <span class="optional">TCP/UDP, comma-separated</span><input class="firewall-rule-ports" value="${esc((item.destinationPorts || []).join(", "))}" placeholder="22 or 514, 2055"></label>
+      </div>
+    </article>`;
+}
+
+function readStaticRouteRows() {
+  return [...document.querySelectorAll(".static-route-row")].map((row, index) => ({
+    name: row.querySelector(".static-route-name").value.trim() || `Static route ${index + 1}`,
+    networkId: row.querySelector(".static-route-network").value,
+    destinationCidr: row.querySelector(".static-route-destination").value.trim(),
+    gatewayIp: row.querySelector(".static-route-gateway").value.trim(),
+    metric: Number(row.querySelector(".static-route-metric").value),
+  }));
+}
+
+function readFirewallRuleRows() {
+  return [...document.querySelectorAll(".firewall-rule-row")].map((row, index) => ({
+    name: row.querySelector(".firewall-rule-name").value.trim() || `Allow rule ${index + 1}`,
+    action: row.querySelector(".firewall-rule-action").value,
+    direction: row.querySelector(".firewall-rule-direction").value,
+    protocol: row.querySelector(".firewall-rule-protocol").value,
+    sourceCidr: row.querySelector(".firewall-rule-source").value.trim(),
+    destinationCidr: row.querySelector(".firewall-rule-destination").value.trim(),
+    destinationPorts: csv(row.querySelector(".firewall-rule-ports").value),
+  }));
+}
+
+function readRouterPolicy() {
+  return {
+    staticRoutes: readStaticRouteRows(),
+    firewall: {
+      forwardPolicy: document.querySelector('input[name="forward-policy"]:checked')?.value || "open",
+      rules: readFirewallRuleRows(),
+      egressMasquerade: {
+        enabled: $("#egress-masquerade-enabled").checked,
+        sourceCidrs: csv($("#egress-source-cidrs").value),
+        preserveDestinationCidrs: csv($("#egress-preserve-cidrs").value),
+      },
+    },
+  };
+}
+
 function render(nextProfile, {resetDormantPinholes = false} = {}) {
   profile = structuredClone(nextProfile);
   profile.operatingMode = profile.operatingMode === "router" ? "router" : "proxy";
@@ -237,6 +326,14 @@ function render(nextProfile, {resetDormantPinholes = false} = {}) {
     dormantProxyPinholes = structuredClone(profile.pinholes || []);
   } else if (resetDormantPinholes) {
     dormantProxyPinholes = [];
+  }
+  if (profile.operatingMode === "router") {
+    dormantRouterPolicy = {
+      staticRoutes: structuredClone(profile.staticRoutes || []),
+      firewall: structuredClone(profile.firewall || {forwardPolicy: "open", rules: [], egressMasquerade: {enabled: false, sourceCidrs: [], preserveDestinationCidrs: []}}),
+    };
+  } else if (resetDormantPinholes) {
+    dormantRouterPolicy = {staticRoutes: [], firewall: {forwardPolicy: "open", rules: [], egressMasquerade: {enabled: false, sourceCidrs: [], preserveDestinationCidrs: []}}};
   }
   document.querySelector(`input[name="operating-mode"][value="${profile.operatingMode}"]`).checked = true;
   $("#hostname").value = profile.hostname || "";
@@ -252,6 +349,19 @@ function render(nextProfile, {resetDormantPinholes = false} = {}) {
   $("#networks").innerHTML = profile.isolatedNetworks.map(networkTemplate).join("");
   $("#pinholes").innerHTML = (profile.pinholes || []).map(pinholeTemplate).join("");
   $("#empty-pinholes").classList.toggle("hidden", Boolean(profile.pinholes?.length));
+  const routerPolicy = profile.operatingMode === "router" ? profile : dormantRouterPolicy;
+  const routerFirewall = routerPolicy.firewall || {forwardPolicy: "open", rules: [], egressMasquerade: {enabled: false, sourceCidrs: [], preserveDestinationCidrs: []}};
+  $("#static-routes").innerHTML = (routerPolicy.staticRoutes || []).map(staticRouteTemplate).join("");
+  $("#empty-static-routes").classList.toggle("hidden", Boolean(routerPolicy.staticRoutes?.length));
+  $("#firewall-rules").innerHTML = (routerFirewall.rules || []).map(firewallRuleTemplate).join("");
+  $("#empty-firewall-rules").classList.toggle("hidden", Boolean(routerFirewall.rules?.length));
+  const forwardPolicy = routerFirewall.forwardPolicy === "restricted" ? "restricted" : "open";
+  document.querySelector(`input[name="forward-policy"][value="${forwardPolicy}"]`).checked = true;
+  const egress = routerFirewall.egressMasquerade || {};
+  $("#egress-masquerade-enabled").checked = Boolean(egress.enabled);
+  $("#egress-source-cidrs").value = (egress.sourceCidrs || []).join(", ");
+  $("#egress-preserve-cidrs").value = (egress.preserveDestinationCidrs || []).join(", ");
+  $("#egress-masquerade-fields").classList.toggle("hidden", !egress.enabled);
   updateModeUi(profile);
   refreshSummary();
   if (capabilities) renderDeploymentFields();
@@ -296,6 +406,12 @@ function readProfile() {
       },
     })),
     pinholes: operatingMode === "router" ? [] : readPinholeRows(),
+    staticRoutes: operatingMode === "router" ? readStaticRouteRows() : [],
+    firewall: operatingMode === "router" ? readRouterPolicy().firewall : {
+      forwardPolicy: "open",
+      rules: [],
+      egressMasquerade: {enabled: false, sourceCidrs: [], preserveDestinationCidrs: []},
+    },
   };
   profile = current;
   return current;
@@ -306,7 +422,8 @@ function refreshSummary() {
   $("#summary-mode").textContent = current.operatingMode === "router" ? "Router · direct" : "Proxy · NETMAP";
   $("#summary-external").textContent = current.external.mode === "dhcp" ? "DHCP on eth0" : `${current.external.ip || "unset"}/${current.external.prefix}`;
   $("#summary-networks").textContent = String(current.isolatedNetworks.length);
-  $("#summary-pinholes").textContent = String(current.pinholes.length);
+  $("#summary-policy-label").textContent = current.operatingMode === "router" ? "Routes / allows" : "Pinholes";
+  $("#summary-pinholes").textContent = current.operatingMode === "router" ? `${current.staticRoutes.length} / ${current.firewall.rules.length}` : String(current.pinholes.length);
   updateNetworkGuide(current);
 }
 
@@ -325,7 +442,8 @@ function routeMarkup(routes) {
     </div>`).join("");
 }
 
-async function validate({quiet = false} = {}) {
+async function validate({quiet = false, epoch = null} = {}) {
+  const requestEpoch = epoch ?? ++validationEpoch;
   const badge = $("#validation-badge");
   badge.className = "badge checking";
   badge.textContent = "Checking…";
@@ -333,6 +451,7 @@ async function validate({quiet = false} = {}) {
   try {
     const response = await fetch("/api/validate", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(profile)});
     const result = await response.json();
+    if (requestEpoch !== validationEpoch) return false;
     if (!response.ok) throw result;
     profile = result.profile;
     badge.className = "badge valid";
@@ -344,6 +463,7 @@ async function validate({quiet = false} = {}) {
     if (!quiet) notify("Configuration is valid and ready to export.");
     return true;
   } catch (result) {
+    if (requestEpoch !== validationEpoch) return false;
     badge.className = "badge invalid";
     badge.textContent = "Needs attention";
     showMessages("#errors", result.errors || ["Could not validate the configuration."]);
@@ -355,7 +475,8 @@ async function validate({quiet = false} = {}) {
 
 function scheduleValidation() {
   clearTimeout(validationTimer);
-  validationTimer = setTimeout(() => validate({quiet: true}), 450);
+  const epoch = ++validationEpoch;
+  validationTimer = setTimeout(() => validate({quiet: true, epoch}), 450);
 }
 
 function notify(message) {
@@ -380,10 +501,15 @@ $("#config-form").addEventListener("input", (event) => {
   if (event.target.matches('input[name="operating-mode"]')) {
     if (event.target.value === "router") {
       dormantProxyPinholes = readPinholeRows();
+    } else {
+      dormantRouterPolicy = structuredClone(readRouterPolicy());
     }
     const current = readProfile();
     if (event.target.value === "proxy") {
       current.pinholes = structuredClone(dormantProxyPinholes);
+    } else {
+      current.staticRoutes = structuredClone(dormantRouterPolicy.staticRoutes);
+      current.firewall = structuredClone(dormantRouterPolicy.firewall);
     }
     render(current);
     notify(current.operatingMode === "router"
@@ -399,11 +525,14 @@ $("#config-form").addEventListener("input", (event) => {
     row.querySelector(".dhcp-fields").classList.toggle("hidden", !event.target.checked);
     if (event.target.checked) syncDhcpPool(row, {force: true});
   }
+  if (event.target.matches("#egress-masquerade-enabled")) {
+    $("#egress-masquerade-fields").classList.toggle("hidden", !event.target.checked);
+  }
   if (event.target.matches(".network-gateway, .network-prefix")) {
     const row = event.target.closest(".network-row");
     syncDhcpPool(row, {force: true});
   }
-  if (event.target.matches(".network-name, .pinhole-name")) {
+  if (event.target.matches(".network-name, .pinhole-name, .static-route-name, .firewall-rule-name")) {
     const card = event.target.closest(".subcard");
     card.querySelector(".subcard-title strong").textContent = event.target.value || "Unnamed";
   }
@@ -439,7 +568,9 @@ $("#networks").addEventListener("click", (event) => {
   const id = button.closest(".network-row").dataset.id;
   current.isolatedNetworks = current.isolatedNetworks.filter((item) => item.id !== id);
   current.pinholes = current.pinholes.filter((item) => item.networkId !== id);
+  current.staticRoutes = current.staticRoutes.filter((item) => item.networkId !== id);
   dormantProxyPinholes = dormantProxyPinholes.filter((item) => item.networkId !== id);
+  dormantRouterPolicy.staticRoutes = dormantRouterPolicy.staticRoutes.filter((item) => item.networkId !== id);
   render(current);
 });
 
@@ -457,6 +588,38 @@ $("#pinholes").addEventListener("click", (event) => {
   const current = readProfile();
   const index = [...document.querySelectorAll(".pinhole-row")].indexOf(button.closest(".pinhole-row"));
   current.pinholes.splice(index, 1);
+  render(current);
+});
+
+$("#add-static-route").addEventListener("click", () => {
+  const current = readProfile();
+  if (!current.isolatedNetworks.length) return notify("Add a downstream transit interface first.");
+  current.staticRoutes.push({name: `Static route ${current.staticRoutes.length + 1}`, networkId: current.isolatedNetworks[0].id, destinationCidr: "", gatewayIp: "", metric: 100});
+  render(current);
+});
+
+$("#static-routes").addEventListener("click", (event) => {
+  const button = event.target.closest(".remove-static-route");
+  if (!button) return;
+  const current = readProfile();
+  const index = [...document.querySelectorAll(".static-route-row")].indexOf(button.closest(".static-route-row"));
+  current.staticRoutes.splice(index, 1);
+  render(current);
+});
+
+$("#add-firewall-rule").addEventListener("click", () => {
+  const current = readProfile();
+  current.firewall.forwardPolicy = "restricted";
+  current.firewall.rules.push({name: `Allow rule ${current.firewall.rules.length + 1}`, action: "allow", direction: "external-to-downstream", protocol: "tcp", sourceCidr: "", destinationCidr: "", destinationPorts: []});
+  render(current);
+});
+
+$("#firewall-rules").addEventListener("click", (event) => {
+  const button = event.target.closest(".remove-firewall-rule");
+  if (!button) return;
+  const current = readProfile();
+  const index = [...document.querySelectorAll(".firewall-rule-row")].indexOf(button.closest(".firewall-rule-row"));
+  current.firewall.rules.splice(index, 1);
   render(current);
 });
 

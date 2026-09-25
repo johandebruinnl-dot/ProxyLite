@@ -62,6 +62,45 @@ class OpenApplianceTests(unittest.TestCase):
         self.assertFalse(any("-j NETMAP" in item or "-j DNAT" in item or "-j SNAT" in item for item in commands))
         self.assertIn("mode=router", appliance.config_summary(config))
 
+    def test_router_mode_applies_routes_scoped_forwarding_and_selective_nat(self):
+        profile = deepcopy(DEFAULT_PROFILE)
+        profile["operatingMode"] = "router"
+        profile["external"] = {"mode": "static", "ip": "192.168.2.10", "prefix": 24, "gateway": "192.168.2.254"}
+        profile["isolatedNetworks"] = [
+            {"id": "core-01", "name": "CORE-01 transit", "gatewayIp": "10.80.0.2", "prefix": 30, "masqueradeCidr": "", "dhcp": {"enabled": False, "start": "", "end": "", "dnsServers": []}},
+            {"id": "core-02", "name": "CORE-02 transit", "gatewayIp": "10.80.0.6", "prefix": 30, "masqueradeCidr": "", "dhcp": {"enabled": False, "start": "", "end": "", "dnsServers": []}},
+        ]
+        profile["staticRoutes"] = [
+            {"name": "Management primary", "networkId": "core-01", "destinationCidr": "10.90.99.0/24", "gatewayIp": "10.80.0.1", "metric": 10},
+            {"name": "Management backup", "networkId": "core-02", "destinationCidr": "10.90.99.0/24", "gatewayIp": "10.80.0.5", "metric": 20},
+        ]
+        profile["firewall"] = {
+            "forwardPolicy": "restricted",
+            "rules": [
+                {"name": "Controller SSH", "direction": "external-to-downstream", "protocol": "tcp", "sourceCidr": "192.168.2.3/32", "destinationCidr": "10.90.99.11/32", "destinationPorts": [22]},
+                {"name": "Telemetry", "direction": "downstream-to-external", "protocol": "udp", "sourceCidr": "10.90.99.0/24", "destinationCidr": "192.168.2.3/32", "destinationPorts": [514, 2055]},
+                {"name": "Block production LAN", "action": "drop", "direction": "downstream-to-external", "protocol": "any", "sourceCidr": "10.90.99.0/24", "destinationCidr": "192.168.2.0/24", "destinationPorts": []},
+                {"name": "Internet egress", "action": "allow", "direction": "downstream-to-external", "protocol": "any", "sourceCidr": "10.90.99.0/24", "destinationCidr": "0.0.0.0/0", "destinationPorts": []},
+            ],
+            "egressMasquerade": {"enabled": True, "sourceCidrs": ["10.90.99.0/24"], "preserveDestinationCidrs": ["192.168.2.0/24"]},
+        }
+
+        config = appliance.parse_config_bytes(build_config_xml(profile))
+        files = appliance.networkd_files(config)
+        self.assertIn("Destination=10.90.99.0/24\nGateway=10.80.0.1\nMetric=10", files["11-eth1.network"])
+        self.assertIn("Destination=10.90.99.0/24\nGateway=10.80.0.5\nMetric=20", files["12-eth2.network"])
+        commands = [" ".join(item) for item in appliance.iptables_commands(config)]
+        self.assertIn("iptables -A PROXYLITE-FWD -i eth0 -s 192.168.2.3/32 -d 10.90.99.11/32 -p tcp --dport 22 -j ACCEPT", commands)
+        self.assertIn("iptables -A PROXYLITE-FWD -o eth0 -s 10.90.99.0/24 -d 192.168.2.3/32 -p udp -m multiport --dports 514,2055 -j ACCEPT", commands)
+        drop = "iptables -A PROXYLITE-FWD -o eth0 -s 10.90.99.0/24 -d 192.168.2.0/24 -j DROP"
+        internet = "iptables -A PROXYLITE-FWD -o eth0 -s 10.90.99.0/24 -d 0.0.0.0/0 -j ACCEPT"
+        self.assertIn(drop, commands)
+        self.assertIn(internet, commands)
+        self.assertLess(commands.index(drop), commands.index(internet))
+        self.assertIn("iptables -t nat -A PROXYLITE-SNAT -o eth0 -s 10.90.99.0/24 -d 192.168.2.0/24 -j RETURN", commands)
+        self.assertIn("iptables -t nat -A PROXYLITE-SNAT -o eth0 -s 10.90.99.0/24 -j MASQUERADE", commands)
+        self.assertNotIn("iptables -A PROXYLITE-FWD -i eth0 -o eth1 -j ACCEPT", commands)
+
     def test_static_external_and_pinhole(self):
         profile = {
             **DEFAULT_PROFILE,

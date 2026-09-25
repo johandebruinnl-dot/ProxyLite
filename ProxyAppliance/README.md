@@ -159,6 +159,9 @@ profile and `config.vfd`. Existing profiles without this field remain in
 | Access-IP pinholes | Available | Disabled |
 | Protected VM gateway | ProxyLite's matching `ethN` address | ProxyLite's matching `ethN` address |
 | East-west routing | Optional | Optional |
+| Networks behind a transit peer | Not used | Persistent static routes with interface, gateway, and metric |
+| Forward access policy | Mode defaults | Open or restricted ordered allow/drop rules |
+| Internet source NAT | NETMAP behavior | Optional per-source masquerade with preserved destinations |
 
 For a simple routed example:
 
@@ -176,10 +179,24 @@ only when their router knows the route and firewall policy allows the traffic.
 Return traffic works because the protected VM sends non-local destinations to
 ProxyLite at `172.20.10.1`.
 
-Router mode does not perform NETMAP, DNAT, SNAT, or Internet masquerading.
-Configure a static or reserved `eth0` address so the upstream route has a
-stable next hop. If the existing production router cannot accept routes for the
-real downstream CIDRs, use Proxy mode instead.
+Router mode never performs NETMAP or access-IP DNAT/SNAT. It performs no source
+NAT by default, but can optionally masquerade selected downstream source CIDRs
+for Internet access after excluding preserved destinations such as a production
+management LAN. Configure a static or reserved `eth0` address so upstream
+routes have a stable next hop. If the existing production router cannot accept
+routes for the real downstream CIDRs, use Proxy mode instead.
+
+When a downstream network is behind a router or core rather than directly
+attached, add a static route that selects the transit interface, peer gateway,
+and metric. Duplicate the destination with a higher metric on another transit
+for link-carrier failover. This does not detect a failed remote router while
+the local link remains electrically up; use dynamic routing or external health
+monitoring for that failure mode.
+
+Restricted forwarding accepts established replies, then evaluates configured
+allow/drop rules in order by direction/source/destination/protocol/port. For management
+appliances, prefer exact `/32` host rules and preserve the controller LAN from
+egress masquerade so syslog and flow exporters retain their real source IPs.
 
 An importable example is available at
 [`examples/router-profile.json`](examples/router-profile.json).
