@@ -364,6 +364,10 @@ order. The open appliance treats the VFD as read-only and writes diagnostics to
 the VM console and volatile systemd journal. A legacy image may write failure
 data back to its VFD, so never keep only one copy of a legacy configuration.
 
+The complete [backup and recovery runbook](BACKUP-AND-RECOVERY.md) documents
+protected JSON/VFD exports, hashes, clean-host reconstruction, validation,
+unsupported live-export expectations, and rollback across all hypervisors.
+
 ## Build the Windows executable
 
 The build uses an isolated virtual environment under `.build`:

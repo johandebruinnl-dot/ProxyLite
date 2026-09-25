@@ -201,6 +201,8 @@ firewall rules or ACLs; it is not a port-specific forwarding rule.
 
 Configuration is read from the virtual floppy at boot. To change a deployed
 proxy, shut it down, replace the VFD, confirm NIC order, and boot it again.
+See the [ProxyLite backup and recovery runbook](ProxyAppliance/BACKUP-AND-RECOVERY.md)
+for protected JSON/VFD exports, clean-host reconstruction, validation, and rollback.
 
 ## Test the protected side with tinyPinger
 
