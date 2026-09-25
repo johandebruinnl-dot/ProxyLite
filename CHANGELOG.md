@@ -12,6 +12,8 @@
   networkd/iptables implementation, and regression coverage for these features.
 - Document the NetworkMeNOW dual-core routed deployment and its static-route
   failover limitation.
+- Print bounded interface, gateway-DNS, public TCP, and DNS-resolution checks
+  on the appliance console after configuration is applied.
 
 ## 0.4.0 - 2026-09-12
 

@@ -26,7 +26,8 @@ ordered preserved-destination list bypasses that NAT for management traffic.
 
 No SSH server, web server, persistent disk, default password, vendor key, or
 remote management agent is included. Boot status is written to the VM console
-and systemd journal. BIOS and UEFI boot menus automatically start their default
+and systemd journal, including per-interface carrier/address state plus bounded
+gateway-DNS, public TCP, and DNS-resolution checks. BIOS and UEFI boot menus automatically start their default
 appliance entry after three seconds, so hypervisor deployment is unattended.
 
 ## Build on Debian

@@ -7,6 +7,7 @@ import argparse
 import ipaddress
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -568,6 +569,35 @@ def apply_config(config: ApplianceConfig) -> None:
 
     print(f"ProxyLite: network appliance is ready in {config.operating_mode} mode", flush=True)
     print(f"ProxyLite: external={config.external.name} downstream={','.join(item.name for item in config.isolated)}", flush=True)
+    for iface in config.interfaces:
+        operstate_path = Path(f"/sys/class/net/{iface.name}/operstate")
+        carrier_path = Path(f"/sys/class/net/{iface.name}/carrier")
+        operstate = operstate_path.read_text(encoding="ascii").strip() if operstate_path.exists() else "unknown"
+        carrier = carrier_path.read_text(encoding="ascii").strip() == "1" if carrier_path.exists() else False
+        address = "dhcp" if iface.dhcp else str(iface.address)
+        print(f"ProxyLite: link {iface.name} address={address} state={operstate} carrier={'yes' if carrier else 'no'}", flush=True)
+    _print_connectivity_checks(config)
+
+
+def _tcp_probe(host: str, port: int, timeout: float = 3.0) -> tuple[bool, str]:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True, "connected"
+    except OSError as exc:
+        return False, str(exc)
+
+
+def _print_connectivity_checks(config: ApplianceConfig) -> None:
+    if config.external_gateway:
+        gateway_ok, gateway_detail = _tcp_probe(str(config.external_gateway), 53, 2.0)
+        print(f"ProxyLite: check gateway-dns {config.external_gateway}:53 {'PASS' if gateway_ok else 'WARN'} ({gateway_detail})", flush=True)
+    internet_ok, internet_detail = _tcp_probe("1.1.1.1", 443)
+    print(f"ProxyLite: check internet-tcp 1.1.1.1:443 {'PASS' if internet_ok else 'FAIL'} ({internet_detail})", flush=True)
+    try:
+        resolved = sorted({item[4][0] for item in socket.getaddrinfo("deb.debian.org", 443, socket.AF_INET, socket.SOCK_STREAM)})
+        print(f"ProxyLite: check dns deb.debian.org PASS ({','.join(resolved[:3])})", flush=True)
+    except OSError as exc:
+        print(f"ProxyLite: check dns deb.debian.org FAIL ({exc})", flush=True)
 
 
 def config_summary(config: ApplianceConfig) -> str:
