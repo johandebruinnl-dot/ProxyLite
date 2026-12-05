@@ -324,18 +324,19 @@ class Watcher(threading.Thread):
         super().__init__(daemon=True)
         self.snapshot = snapshot
         self.wake = threading.Event()
-        self.raised: set[str] = set()
+        self.check_now = threading.Event()
 
     def run(self) -> None:
-        last_lldp = last_check = 0.0
+        threading.Thread(target=self.checks, daemon=True).start()
+        last_lldp = 0.0
         while True:
             addresses = live.ip_addresses()
             adapters = live.adapter_states(addresses=addresses)
             for state in adapters:
-                # Bring every adapter up so link and LLDP are visible at once.
-                if state.operstate == "down" and state.name not in self.raised:
+                # Keep every adapter administratively up so link and LLDP show at once,
+                # also one that was removed and added again between two polls.
+                if not state.admin_up:
                     subprocess.run(["ip", "link", "set", "dev", state.name, "up"], capture_output=True, check=False)
-                    self.raised.add(state.name)
             gateway = live.default_gateway()
             now = time.monotonic()
             lldp = None
@@ -348,15 +349,24 @@ class Watcher(threading.Thread):
                 self.snapshot.gateway = gateway
                 if lldp is not None:
                     self.snapshot.lldp = lldp
-            if now - last_check >= CHECK_SECONDS or self.wake.is_set():
+            if self.wake.is_set():
                 self.wake.clear()
-                internet = live.tcp_check("1.1.1.1", 443) or live.tcp_check("8.8.8.8", 53)
-                dns = live.dns_check()
-                with self.snapshot.lock:
-                    self.snapshot.internet, self.snapshot.dns = internet, dns
-                    self.snapshot.checked_at = time.time()
-                last_check = time.monotonic()
+                self.check_now.set()
             self.wake.wait(REFRESH_SECONDS)
+
+    def checks(self) -> None:
+        """Reachability checks in their own thread: without Internet they
+        can take many seconds and must not freeze adapter detection."""
+        while True:
+            # Give a fresh apply a moment (DHCP) before judging the uplink.
+            time.sleep(2)
+            internet = live.tcp_check("1.1.1.1", 443) or live.tcp_check("8.8.8.8", 53)
+            dns = live.dns_check()
+            with self.snapshot.lock:
+                self.snapshot.internet, self.snapshot.dns = internet, dns
+                self.snapshot.checked_at = time.time()
+            self.check_now.wait(CHECK_SECONDS)
+            self.check_now.clear()
 
 
 # --------------------------------------------------------------------------

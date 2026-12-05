@@ -9,7 +9,7 @@ Type=oneshot
 ExecStartPre=-/sbin/modprobe floppy
 ExecStartPre=-/sbin/modprobe xt_NETMAP
 # Without a floppy the live console on tty1 does the configuration.
-ExecStart=/usr/bin/python3 /usr/local/lib/proxylite/appliance.py --optional --wait-seconds 3 /dev/fd0
+ExecStart=/usr/bin/python3 /usr/local/lib/proxylite/appliance.py --optional --wait-seconds 5 /dev/fd0
 RemainAfterExit=yes
 StandardOutput=journal
 StandardError=journal

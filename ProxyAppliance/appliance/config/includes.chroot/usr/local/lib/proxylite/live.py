@@ -539,6 +539,14 @@ class AdapterState:
     addresses: tuple[str, ...] = ()
     driver: str = ""
     speed: str = ""
+    admin_up: bool = True  # IFF_UP set
+
+
+def _admin_up(flags: str) -> bool:
+    try:
+        return bool(int(flags, 16) & 0x1)
+    except ValueError:
+        return True
 
 
 def discover(sys_class_net: Path = Path("/sys/class/net")) -> list[str]:
@@ -577,6 +585,7 @@ def adapter_states(sys_class_net: Path = Path("/sys/class/net"), addresses: dict
                 addresses=tuple(addresses.get(name, [])),
                 driver=driver,
                 speed="" if speed in ("", "-1") else f"{speed}M",
+                admin_up=_admin_up(_read(base / "flags", "0x1")),
             )
         )
     return states

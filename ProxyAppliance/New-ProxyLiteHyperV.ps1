@@ -65,7 +65,13 @@ foreach ($switch in $PrivateSwitch) {
 $dvd = Add-VMDvdDrive -VMName $Name -Path $iso -Passthru
 # The ISO's boot loader is not signed for Secure Boot.
 Set-VMFirmware -VMName $Name -EnableSecureBoot Off -FirstBootDevice $dvd
-Set-VM -Name $Name -AutomaticCheckpointsEnabled $false -CheckpointType Disabled
+try {
+    # Older hosts (Server 2016) have no automatic checkpoints; that is fine.
+    Set-VM -Name $Name -CheckpointType Disabled -ErrorAction Stop
+    Set-VM -Name $Name -AutomaticCheckpointsEnabled $false -ErrorAction Stop
+} catch {
+    Write-Verbose "Checkpoint settings left as they are: $($_.Exception.Message)"
+}
 
 Write-Host ""
 Write-Host "Created $Name (Generation 2, $MemoryMB MB, Secure Boot off, diskless)."
