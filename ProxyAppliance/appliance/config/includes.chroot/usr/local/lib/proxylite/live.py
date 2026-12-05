@@ -24,6 +24,7 @@ import signal
 import socket
 import subprocess
 import sys
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Iterable
@@ -425,13 +426,36 @@ def _apply_iptables(commands: list[list[str]], runner: Runner) -> None:
             runner.run(command)
 
 
-def _stop_dnsmasq() -> None:
-    if not DNSMASQ_PID.exists():
-        return
+def _dnsmasq_pid() -> int | None:
     try:
-        os.kill(int(DNSMASQ_PID.read_text(encoding="ascii").strip()), signal.SIGTERM)
+        pid = int(DNSMASQ_PID.read_text(encoding="ascii").strip())
+        os.kill(pid, 0)
     except (OSError, ValueError):
-        pass
+        return None
+    return pid
+
+
+def _stop_dnsmasq(timeout: float = 5.0) -> None:
+    """Stop dnsmasq and wait until it is gone, so the new one can bind port 53/67."""
+    pid = _dnsmasq_pid()
+    if pid is not None:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                break
+            time.sleep(0.1)
+        else:
+            try:
+                os.kill(pid, signal.SIGKILL)
+                time.sleep(0.3)
+            except OSError:
+                pass
     DNSMASQ_PID.unlink(missing_ok=True)
 
 
@@ -495,15 +519,25 @@ def apply(
     _apply_iptables(appliance.iptables_commands(config), runner)
     _apply_iptables(input_commands(settings, present), runner)
 
-    if root == Path("/"):
-        _stop_dnsmasq()
     conf = dnsmasq_config(settings, present)
-    if conf:
-        path = root / DNSMASQ_CONF.relative_to("/")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(conf, encoding="utf-8")
-        (root / "run" / "proxylite").mkdir(parents=True, exist_ok=True)
-        runner.run(["dnsmasq", f"--conf-file={DNSMASQ_CONF}", f"--pid-file={DNSMASQ_PID}"])
+    path = root / DNSMASQ_CONF.relative_to("/")
+    try:
+        previous = path.read_text(encoding="utf-8")
+    except OSError:
+        previous = None
+    live_system = root == Path("/")
+    running = _dnsmasq_pid() is not None if live_system else previous is not None
+    if conf != previous or (conf and not running):
+        # Restart DHCP/DNS only when its configuration changed (or it died).
+        if live_system:
+            _stop_dnsmasq()
+        if conf:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(conf, encoding="utf-8")
+            (root / "run" / "proxylite").mkdir(parents=True, exist_ok=True)
+            runner.run(["dnsmasq", f"--conf-file={DNSMASQ_CONF}", f"--pid-file={DNSMASQ_PID}"])
+        else:
+            path.unlink(missing_ok=True)
 
     mode = "rx-only" if not settings.lldp_on_uplink else "rx-and-tx"
     runner.run(["lldpcli", "configure", "ports", UPLINK, "lldp", "status", mode], allow_failure=True)

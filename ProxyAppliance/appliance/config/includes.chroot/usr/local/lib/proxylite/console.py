@@ -387,6 +387,7 @@ class Console:
         self.watcher = Watcher(self.snapshot)
         self.seen_at_start: set[str] | None = None
         self.applied_present: set[str] = set()
+        self.last_good: str | None = None
         self.pings: list[pinger.PingJob] = []
         self.traces: list[Any] = []  # TraceJob | SweepJob
 
@@ -418,8 +419,17 @@ class Console:
         try:
             warnings = live.apply(self.settings, present, uplink_network=uplink_net)
         except (live.LiveConfigError, OSError, ValueError) as exc:
-            self.say(f"Not applied: {exc}", Colors.bad)
+            message = f"Not applied: {exc}"
+            if self.last_good is not None:
+                # A failure part-way must not leave a half-changed system.
+                try:
+                    live.apply(live.LiveSettings.from_json(self.last_good), present, uplink_network=uplink_net)
+                    message += " (previous settings restored)"
+                except (live.LiveConfigError, OSError, ValueError) as again:
+                    message += f" (restoring failed too: {again})"
+            self.say(message, Colors.bad)
             return False
+        self.last_good = self.settings.to_json()
         self.floppy = ""
         self.applied_present = {item.adapter for item in self.settings.closed if item.adapter in present}
         if warnings:

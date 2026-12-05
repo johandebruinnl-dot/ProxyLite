@@ -198,6 +198,20 @@ class ApplyTests(unittest.TestCase):
         self.assertIn("networkctl reconfigure eth1", joined)
         self.assertIn("ip -4 address flush dev eth1", joined)
         self.assertNotIn("networkctl reconfigure eth0", joined, "an eth1 edit must not restart eth0's DHCP")
+        self.assertTrue(any(item.startswith("dnsmasq ") for item in joined), "pool changed: DHCP restarts")
+
+    def test_outbound_change_keeps_dhcp_running(self):
+        settings = live.LiveSettings(closed=[closed("eth1")])
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            live.apply(settings, ["eth0", "eth1"], runner=Recorder(), root=root)
+            settings.closed[0].outbound = "internet+lan"
+            edit = Recorder()
+            live.apply(settings, ["eth0", "eth1"], runner=edit, root=root)
+        joined = [" ".join(item) for item in edit.commands]
+        self.assertFalse(any(item.startswith("dnsmasq ") for item in joined), "DHCP/DNS untouched")
+        self.assertFalse(any(item.startswith("networkctl") for item in joined))
+        self.assertTrue(any("-s 172.20.10.0/24 -d 0.0.0.0/0 -j ACCEPT" in item for item in joined))
 
     def test_apply_refuses_invalid_settings_before_touching_anything(self):
         runner = Recorder()
