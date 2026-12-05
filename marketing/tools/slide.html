@@ -1,0 +1,97 @@
+<!doctype html>
+<!-- Proxy.meNOW! marketing image. Render 1600x900 with headless Chrome:
+     chrome --headless=new --screenshot=out.png --window-size=1600,900 "slide.html?n=1" -->
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: "Instrument Sans"; src: url("../../ProxyAppliance/brand/fonts/InstrumentSans-latin-wght.woff2") format("woff2"); font-weight: 400 700; }
+@font-face { font-family: "DM Sans"; src: url("../../ProxyAppliance/brand/fonts/DMSans-latin-wght.woff2") format("woff2"); font-weight: 400 700; }
+:root { --navy: #111522; --panel: #1A2030; --line: #343C50; --text: #F4F6FC; --muted: #BEC7D7; --accent: #FFAE55; --orange: #F6942C; }
+html, body { margin: 0; width: 1600px; height: 900px; overflow: hidden; }
+body { background: var(--navy); color: var(--text); font-family: "DM Sans", sans-serif; position: relative; }
+.glow { position: absolute; width: 1100px; height: 1100px; right: -380px; bottom: -620px;
+        background: radial-gradient(closest-side, rgba(246,148,44,.20), transparent); }
+.grid { position: absolute; inset: 0; background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+        background-size: 64px 64px; opacity: .14; mask-image: linear-gradient(180deg, #000 0%, transparent 70%); }
+.logo { position: absolute; left: 72px; top: 56px; display: flex; align-items: center; gap: 14px; }
+.logo img { height: 54px; }
+.logo span { font-family: "Instrument Sans"; font-weight: 700; font-size: 34px; letter-spacing: -0.02em; }
+.copy { position: absolute; left: 72px; top: 190px; width: 470px; }
+.eyebrow { color: var(--accent); font-weight: 600; font-size: 19px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 20px; }
+h1 { font-family: "Instrument Sans"; font-weight: 700; font-size: 58px; line-height: 1.04; letter-spacing: -0.025em; margin: 0 0 26px; }
+p { color: var(--muted); font-size: 22px; line-height: 1.5; margin: 0 0 22px; }
+ul { list-style: none; padding: 0; margin: 28px 0 0; }
+li { font-size: 20px; color: var(--text); margin: 0 0 14px; padding-left: 32px; position: relative; line-height: 1.4; }
+li::before { content: ""; position: absolute; left: 0; top: 9px; width: 14px; height: 14px; border-radius: 4px; background: var(--orange); }
+.shot { position: absolute; left: 600px; top: 120px; width: 940px; border-radius: 16px; overflow: hidden;
+        border: 1px solid var(--line); box-shadow: 0 40px 90px rgba(0,0,0,.55), 0 0 0 8px rgba(26,32,48,.85); background: #000; }
+.shot .bar { height: 30px; background: var(--panel); display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+.shot .bar i { width: 11px; height: 11px; border-radius: 50%; background: var(--line); display: block; }
+.shot .bar b { margin-left: 10px; font-weight: 500; font-size: 13px; color: var(--muted); }
+.shot .view { overflow: hidden; background: #111522; }
+.shot img { display: block; max-width: none; }
+.foot { position: absolute; left: 72px; bottom: 48px; color: #7C879E; font-size: 17px; }
+.foot b { color: var(--muted); font-weight: 600; }
+.center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.center h1 { font-size: 76px; max-width: 1200px; }
+.center p { max-width: 980px; font-size: 25px; }
+.cards { display: grid; grid-template-columns: repeat(3, 330px); gap: 22px; margin-top: 34px; text-align: left; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 24px 24px 22px; }
+.card h3 { font-family: "Instrument Sans"; font-size: 23px; margin: 0 0 8px; letter-spacing: -0.01em; }
+.card div { color: var(--muted); font-size: 17px; line-height: 1.45; }
+.card h3::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--orange); margin-right: 10px; vertical-align: 2px; }
+</style></head>
+<body>
+<div class="grid"></div><div class="glow"></div>
+<div id="root"></div>
+<script>
+const slides = {
+  1: { eyebrow: "Proxy.meNOW!", title: "Segment any test lab in minutes.",
+       text: "One live ISO turns a small VM into the gateway between your Internet-facing network and every closed lab network behind it.",
+       bullets: ["eth0 to the Internet, every other adapter a closed network", "DHCP, DNS and NAT for each lab segment", "Nothing from production gets in"],
+       shot: "../2026-12-05/screens/01-network.png", crop: [0, 0, 880, 300], label: "Network" },
+  2: { eyebrow: "Built-in pinger", title: "Ping a whole lab at once.",
+       text: "Type a list or a range and every address gets its own live ping with loss, latency and a history bar.",
+       bullets: ["Lists and ranges: 172.20.10.40-50", "Choose source, interval, size and TTL", "Pause, reset or remove each ping"],
+       shot: "../2026-12-05/screens/02-ping.png", crop: [0, 40, 1110, 165], label: "Ping" },
+  3: { eyebrow: "Change it live", title: "A closed network in one screen.",
+       text: "Pick an adapter, accept the suggested subnet and save. It is live at once, with no reboot.",
+       bullets: ["Gateway, prefix and DHCP pool", "Internet only, Internet and LAN, or fully closed", "Adapters are detected as you add them"],
+       shot: "../2026-12-05/screens/03-closed-network.png", crop: [0, 40, 1000, 490], label: "Set up eth2" },
+  4: { eyebrow: "Find your devices", title: "Sweep a segment, trace a path.",
+       text: "See who answers on a subnet in seconds and where traffic leaves your lab.",
+       bullets: ["Subnet sweep with response times", "Traceroute from any appliance address", "LLDP shows the switch on every port"],
+       shot: "../2026-12-05/screens/04-trace-sweep.png", crop: [0, 63, 560, 64], label: "Trace" },
+  5: { eyebrow: "Everything in view", title: "Routes, leases and neighbours.",
+       text: "One screen shows the routing table, every DHCP lease handed out and the LLDP neighbours per adapter.",
+       bullets: ["DHCP leases with MAC and name", "Upstream DNS and default route", "LLDP announced on every adapter"],
+       shot: "../2026-12-05/screens/05-info.png", crop: [0, 40, 760, 350], label: "Info" },
+};
+const n = new URLSearchParams(location.search).get("n") || "1";
+const root = document.getElementById("root");
+const logo = `<div class="logo"><img src="../../ProxyAppliance/brand/proxy-menow-icon.svg" alt=""><span>Proxy.meNOW!</span></div>`;
+const foot = `<div class="foot"><b>a meNOW! product</b> &middot; menow.page</div>`;
+if (n === "6") {
+  root.innerHTML = `<div class="center">
+    <img src="../../ProxyAppliance/brand/proxy-menow-icon.svg" style="height:120px;margin-bottom:26px" alt="">
+    <h1>One ISO. No disk. No floppy.</h1>
+    <p>Boot it in a VM and set everything up on its own screen. For Hyper-V and VMware Workstation test labs.</p>
+    <div class="cards">
+      <div class="card"><h3>Live setup</h3><div>Adapters, gateways, DHCP and outbound rules, applied the moment you save.</div></div>
+      <div class="card"><h3>Safe by default</h3><div>Closed networks stay apart from each other and from production unless you open them.</div></div>
+      <div class="card"><h3>Diagnostics built in</h3><div>Concurrent pings, traceroute, subnet sweep and LLDP neighbours on one console.</div></div>
+    </div></div>` + foot.replace('class="foot"', 'class="foot" style="left:0;right:0;text-align:center"');
+} else {
+  const s = slides[n];
+  root.innerHTML = logo + `<div class="copy"><div class="eyebrow">${s.eyebrow}</div><h1>${s.title}</h1><p>${s.text}</p>
+    <ul>${s.bullets.map(b => `<li>${b}</li>`).join("")}</ul></div>
+    <div class="shot" id="shot"><div class="bar"><i></i><i></i><i></i><b>Proxy.meNOW! console &middot; ${s.label}</b></div><div class="view" id="view"><img id="img" src="${s.shot}" alt=""></div></div>` + foot;
+  const [x, y, w, h] = s.crop, width = 940, scale = width / w;
+  const view = document.getElementById("view"), img = document.getElementById("img");
+  view.style.height = Math.round(h * scale) + "px";
+  img.style.width = Math.round(1280 * scale) + "px";
+  img.style.marginLeft = -Math.round(x * scale) + "px";
+  img.style.marginTop = -Math.round(y * scale) + "px";
+  document.getElementById("shot").style.top = Math.max(150, Math.round((900 - h * scale - 30) / 2)) + "px";
+}
+</script>
+</body></html>

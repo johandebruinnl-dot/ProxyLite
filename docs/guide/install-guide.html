@@ -1,0 +1,286 @@
+<!doctype html>
+<!-- Source of the Proxy.meNOW! installation guide. Print to PDF with headless Chrome:
+     chrome --headless=new --no-pdf-header-footer --print-to-pdf=Proxy.meNOW-Installation-Guide.pdf install-guide.html -->
+<html lang="en"><head><meta charset="utf-8">
+<title>Proxy.meNOW! Installation guide</title>
+<style>
+@font-face { font-family: "Instrument Sans"; src: url("../../ProxyAppliance/brand/fonts/InstrumentSans-latin-wght.woff2") format("woff2"); font-weight: 400 700; }
+@font-face { font-family: "DM Sans"; src: url("../../ProxyAppliance/brand/fonts/DMSans-latin-wght.woff2") format("woff2"); font-weight: 400 700; }
+:root { --navy: #111522; --panel: #1A2030; --line: #343C50; --ink: #172238; --muted: #526078; --orange: #E8730F; --soft: #FFF4E8; --paper: #F7F8FB; }
+@page { size: A4; margin: 18mm 17mm 20mm 17mm;
+  @bottom-left { content: "Proxy.meNOW! installation guide \00B7  0.6.0"; font: 8.5pt "DM Sans"; color: #7C879E; }
+  @bottom-right { content: counter(page); font: 8.5pt "DM Sans"; color: #7C879E; } }
+@page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
+* { box-sizing: border-box; }
+body { font-family: "DM Sans", sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.5; margin: 0; }
+h1, h2, h3 { font-family: "Instrument Sans", sans-serif; letter-spacing: -0.015em; color: var(--ink); }
+h2 { font-size: 20pt; margin: 0 0 4mm; padding-top: 1mm; break-after: avoid; }
+h2 .num { color: var(--orange); margin-right: 3mm; }
+h3 { font-size: 12.5pt; margin: 6mm 0 2mm; break-after: avoid; }
+p { margin: 0 0 3mm; }
+section { break-before: page; }
+.cover { page: cover; width: 210mm; height: 297mm; background: var(--navy); color: #F4F6FC; position: relative; overflow: hidden; break-after: page; }
+.cover .glow { position: absolute; width: 260mm; height: 260mm; right: -110mm; bottom: -130mm; background: radial-gradient(closest-side, rgba(246,148,44,.28), transparent); }
+.cover .logo { position: absolute; left: 20mm; top: 24mm; display: flex; align-items: center; gap: 4mm; }
+.cover .logo img { height: 16mm; }
+.cover .logo span { font-family: "Instrument Sans"; font-weight: 700; font-size: 25pt; letter-spacing: -0.02em; }
+.cover h1 { position: absolute; left: 20mm; top: 92mm; margin: 0; color: #F4F6FC; font-size: 40pt; line-height: 1.05; width: 160mm; }
+.cover .sub { position: absolute; left: 20mm; top: 140mm; width: 150mm; color: #BEC7D7; font-size: 14pt; line-height: 1.45; }
+.cover .shot { position: absolute; left: 20mm; top: 178mm; width: 170mm; border-radius: 4mm; border: 1px solid var(--line); overflow: hidden; box-shadow: 0 8mm 20mm rgba(0,0,0,.5); }
+.cover .shot { height: 74mm; }
+.cover .shot img { width: 145%; display: block; }
+.cover .meta { position: absolute; left: 20mm; bottom: 14mm; color: #7C879E; font-size: 9.5pt; }
+.cover .meta b { color: #BEC7D7; }
+ol.steps { counter-reset: s; list-style: none; padding: 0; margin: 2mm 0 4mm; }
+ol.steps > li { counter-increment: s; position: relative; padding: 0 0 2.6mm 10mm; }
+ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: .2mm; width: 6.4mm; height: 6.4mm; border-radius: 1.6mm; background: var(--orange); color: #fff; font-weight: 700; font-size: 9pt; text-align: center; line-height: 6.4mm; }
+pre { background: var(--navy); color: #F4F6FC; font: 8.6pt/1.5 Consolas, "Cascadia Mono", monospace; padding: 3.5mm 4mm; border-radius: 2mm; white-space: pre-wrap; margin: 2mm 0 4mm; break-inside: avoid; }
+code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 9pt; background: #EEF1F7; padding: .2mm 1.2mm; border-radius: 1mm; }
+pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
+.note { background: var(--soft); border-left: 1.4mm solid var(--orange); padding: 3mm 4mm; border-radius: 1.5mm; margin: 3mm 0 4mm; break-inside: avoid; }
+.note b:first-child { color: #B4550A; }
+table { width: 100%; border-collapse: collapse; margin: 2mm 0 4mm; font-size: 9.6pt; break-inside: avoid; }
+th { text-align: left; font-family: "Instrument Sans"; background: var(--paper); border-bottom: 1.4px solid #D5DAE5; padding: 2mm 2.4mm; }
+td { border-bottom: 1px solid #E3E7EF; padding: 2mm 2.4mm; vertical-align: top; }
+figure { margin: 3mm 0 5mm; break-inside: avoid; }
+figure img { width: 100%; border-radius: 2mm; border: 1px solid #D5DAE5; display: block; }
+figcaption { color: var(--muted); font-size: 8.8pt; margin-top: 1.6mm; }
+.diagram { display: grid; grid-template-columns: 1fr 1.1fr 1.3fr; gap: 4mm; align-items: center; margin: 4mm 0 5mm; break-inside: avoid; }
+.box { border: 1.2px solid #D5DAE5; border-radius: 2.5mm; padding: 3mm 3.5mm; background: #fff; font-size: 9.4pt; }
+.box b { font-family: "Instrument Sans"; display: block; font-size: 10.5pt; margin-bottom: 1mm; }
+.box.core { background: var(--navy); color: #F4F6FC; border-color: var(--navy); }
+.box.core b { color: #FFAE55; }
+.stack { display: grid; gap: 2.5mm; }
+.arrow { text-align: center; color: var(--orange); font-weight: 700; }
+.toc { columns: 2; column-gap: 10mm; padding: 0; list-style: none; margin: 4mm 0; }
+.toc li { padding: 1.4mm 0; border-bottom: 1px solid #E3E7EF; break-inside: avoid; }
+.toc li span { color: var(--orange); font-weight: 700; margin-right: 2mm; }
+.keys td:first-child { width: 22mm; font-weight: 700; }
+.small { font-size: 9pt; color: var(--muted); }
+</style></head>
+<body>
+
+<div class="cover">
+  <div class="glow"></div>
+  <div class="logo"><img src="../../ProxyAppliance/brand/proxy-menow-icon.svg" alt=""><span>Proxy.meNOW!</span></div>
+  <h1>Installation guide</h1>
+  <div class="sub">Turn one small VM into the gateway between your Internet-facing network and the closed networks of your test lab. One ISO, no disk, set up on its own screen.</div>
+  <div class="shot"><img src="../../marketing/2026-12-05/screens/01-network.png" alt=""></div>
+  <div class="meta"><b>Version 0.6.0</b> &middot; December 2026 &middot; a meNOW! product &middot; menow.page</div>
+</div>
+
+<section style="break-before: auto">
+<h2>Contents</h2>
+<ul class="toc">
+  <li><span>1</span>How Proxy.meNOW! works</li>
+  <li><span>2</span>What you need</li>
+  <li><span>3</span>Install on Hyper-V</li>
+  <li><span>4</span>Install on VMware Workstation</li>
+  <li><span>5</span>First start and the console</li>
+  <li><span>6</span>Set up a closed network</li>
+  <li><span>7</span>Connect your lab machines</li>
+  <li><span>8</span>Ping, trace and sweep</li>
+  <li><span>9</span>Info, options and power</li>
+  <li><span>10</span>Troubleshooting</li>
+  <li><span>11</span>Reference</li>
+</ul>
+
+<h2 style="margin-top:8mm"><span class="num">1</span>How Proxy.meNOW! works</h2>
+<p>Proxy.meNOW! is a live Linux appliance. It boots from its ISO into memory, needs no virtual disk, and shows a full-screen console on the VM's own screen. You set it up with the keyboard; every change is live as soon as you save.</p>
+<div class="diagram">
+  <div class="box"><b>Uplink network</b>Production LAN or guest Wi-Fi with Internet access. Connected to <code>eth0</code>.</div>
+  <div class="box core"><b>Proxy.meNOW!</b>Gateway, DHCP and DNS for every closed network. NAT out through eth0. Nothing comes in.</div>
+  <div class="stack">
+    <div class="box"><b>Closed network 1</b><code>eth1</code> on a private switch, e.g. 172.20.10.0/24</div>
+    <div class="box"><b>Closed network 2</b><code>eth2</code> on another private switch, e.g. 172.20.20.0/24</div>
+  </div>
+</div>
+<ul>
+  <li><b>eth0 is always the uplink.</b> It takes an address by DHCP or a fixed address you enter.</li>
+  <li><b>Every other adapter can become a closed network.</b> The appliance is its gateway, can hand out addresses (DHCP) and answers DNS. Its traffic leaves through eth0 with address translation, so the uplink network needs no extra routes.</li>
+  <li><b>Closed networks are isolated.</b> Nothing on the eth0 side can open a connection into them, and they cannot reach each other unless you allow it. Per network you choose whether it may reach the Internet only, the Internet and the uplink LAN, or nothing at all.</li>
+  <li><b>Adapters are detected while it runs.</b> Add a network adapter to the VM and it appears on screen, ready to set up.</li>
+</ul>
+<div class="note"><b>Settings live in memory.</b> The appliance has no disk, so a restart forgets the settings. Setting it up again takes a minute.</div>
+</section>
+
+<section>
+<h2><span class="num">2</span>What you need</h2>
+<table>
+  <tr><th>Item</th><th>Details</th></tr>
+  <tr><td>ISO</td><td><code>proxy-menow-0.6.0-amd64.iso</code> (about 300 MB). Check its SHA-256 before use (below).</td></tr>
+  <tr><td>Hypervisor</td><td>Microsoft Hyper-V (Generation 2 recommended) or VMware Workstation 17. Other hypervisors that boot an ISO with UEFI or BIOS should work but are not covered here.</td></tr>
+  <tr><td>VM size</td><td>1 virtual CPU, <b>1 GB of fixed memory</b> (less fails while the live image unpacks), no virtual disk.</td></tr>
+  <tr><td>Adapter 1</td><td>Connected to the network with Internet access (an External switch, a bridged or NAT network). Becomes <code>eth0</code>.</td></tr>
+  <tr><td>More adapters</td><td>One per closed network, each on its own <b>private</b> switch or LAN segment without a physical uplink.</td></tr>
+</table>
+<h3>Check the ISO</h3>
+<p>Compare the result with the value in <code>SHA256SUMS.txt</code> next to the ISO:</p>
+<pre><code>(Get-FileHash .\proxy-menow-0.6.0-amd64.iso -Algorithm SHA256).Hash</code></pre>
+<div class="note"><b>Copy the ISO as a normal file.</b> It is attached to the VM's DVD drive; you do not need to make a USB stick bootable.</div>
+</section>
+
+<section>
+<h2><span class="num">3</span>Install on Hyper-V</h2>
+<p>Generation 2 is recommended: it lets you add network adapters while the VM runs. Generation 1 also works, but Hyper-V only adds adapters to it while it is off.</p>
+<h3>With Hyper-V Manager</h3>
+<ol class="steps">
+  <li><b>New &rarr; Virtual Machine.</b> Name it, choose <b>Generation 2</b>.</li>
+  <li><b>Memory:</b> 1024 MB and untick <i>Use Dynamic Memory</i>.</li>
+  <li><b>Networking:</b> choose your External switch (the side with Internet access).</li>
+  <li><b>Virtual hard disk:</b> choose <i>Attach a virtual hard disk later</i>.</li>
+  <li><b>Installation options:</b> <i>Install an operating system from a bootable image file</i> and pick the ISO. Finish.</li>
+  <li>Open the VM's <b>Settings &rarr; Security</b> and untick <b>Enable Secure Boot</b>. The ISO's boot loader is not signed for Secure Boot.</li>
+  <li>Start the VM and connect to it. After about 30 seconds the console appears and eth0 shows its address.</li>
+</ol>
+<h3>With PowerShell (as Administrator on the host)</h3>
+<pre><code>$name = "Proxy.meNOW"
+$iso  = "D:\ISO\proxy-menow-0.6.0-amd64.iso"
+New-VM -Name $name -Generation 2 -MemoryStartupBytes 1GB -NoVHD -SwitchName "External"
+Set-VMMemory -VMName $name -DynamicMemoryEnabled $false
+$dvd = Add-VMDvdDrive -VMName $name -Path $iso -Passthru
+Set-VMFirmware -VMName $name -EnableSecureBoot Off -FirstBootDevice $dvd
+Start-VM -Name $name</code></pre>
+<h3>Add a closed network</h3>
+<p>Create a private switch once, then add an adapter on it. On Generation 2 you can do this while the VM runs; the adapter appears on the console as <b>NEW</b>.</p>
+<pre><code>New-VMSwitch -Name "Lab-A" -SwitchType Private
+Add-VMNetworkAdapter -VMName "Proxy.meNOW" -SwitchName "Lab-A"</code></pre>
+<div class="note"><b>Tip:</b> start with only the External adapter, check that eth0 gets its address, then add the private adapters one by one. Match them on the console by MAC address (Hyper-V Manager &rarr; adapter &rarr; Advanced Features), because the eth numbers follow the order in which Linux finds them.</div>
+<p class="small">The download also contains <code>New-ProxyLiteHyperV.ps1</code>, which creates such a VM in one step (<code>-IsoPath</code>, <code>-ExternalSwitch</code>, optional <code>-PrivateSwitch</code>, <code>-Start</code>).</p>
+</section>
+
+<section>
+<h2><span class="num">4</span>Install on VMware Workstation</h2>
+<ol class="steps">
+  <li><b>File &rarr; New Virtual Machine &rarr; Custom.</b> Hardware compatibility Workstation 17.</li>
+  <li><b>Installer disc image file:</b> the ISO. Guest operating system <i>Linux, Debian 12.x 64-bit</i>.</li>
+  <li>Firmware <b>UEFI</b> (Secure Boot off) or BIOS. 1 processor, <b>1024 MB</b> memory.</li>
+  <li><b>Network:</b> NAT or Bridged for the first adapter (eth0).</li>
+  <li><b>Disk:</b> after the wizard, remove the virtual disk; Proxy.meNOW! does not use it.</li>
+  <li><b>Customize Hardware &rarr; Add &rarr; Network Adapter</b> for each closed network and set it to a <b>LAN Segment</b> (or a custom VMnet with host connection and DHCP turned off).</li>
+  <li>Start the VM. The console appears after about 30 seconds.</li>
+</ol>
+<div class="note"><b>Why a LAN segment?</b> VMware's host-only and NAT networks run their own DHCP server. On a closed network only Proxy.meNOW! should hand out addresses, otherwise machines may get a VMware address instead.</div>
+<figure><img src="../../marketing/2026-12-05/screens/00-boot.png" alt=""><figcaption>The boot menu starts the live system automatically after three seconds.</figcaption></figure>
+</section>
+
+<section>
+<h2><span class="num">5</span>First start and the console</h2>
+<p>The console opens on the <b>Network</b> screen. Every adapter is listed as soon as Linux sees it, with its link state, MAC address, address, DHCP state and the LLDP neighbour (the switch or machine announcing itself on that port). At the top right, <b>Internet</b> and <b>DNS</b> show whether the uplink works.</p>
+<figure><img src="../../marketing/2026-12-05/screens/01-network.png" alt=""><figcaption>Network screen: eth0 is the uplink, eth1 and eth2 are closed networks.</figcaption></figure>
+<table class="keys">
+  <tr><th>Key</th><th>What it does</th></tr>
+  <tr><td>1 2 3 4</td><td>Network, Ping, Trace and Info screens (Tab cycles)</td></tr>
+  <tr><td>Up / Down</td><td>Select an adapter or a line</td></tr>
+  <tr><td>Enter</td><td>Set up the selected adapter</td></tr>
+  <tr><td>Del</td><td>Stop using the selected adapter as a closed network</td></tr>
+  <tr><td>O</td><td>Options: hostname, closed networks reach each other, LLDP on eth0</td></tr>
+  <tr><td>S / X</td><td>Root shell (type <code>exit</code> to return) / restart or power off</td></tr>
+</table>
+<h3>eth0, the uplink</h3>
+<p>eth0 uses DHCP by default. To give it a fixed address, select eth0, press Enter, choose <b>Static</b> with Left/Right and fill in the address with prefix (for example <code>192.168.1.20/24</code>), the gateway and up to three DNS servers. Press <b>F10</b> to save.</p>
+</section>
+
+<section>
+<h2><span class="num">6</span>Set up a closed network</h2>
+<ol class="steps">
+  <li>On the Network screen, select the adapter (for example eth1) and press <b>Enter</b>.</li>
+  <li>A suggestion is filled in, such as gateway <code>172.20.10.1</code>, prefix 24 and DHCP addresses .100 to .199. It never overlaps another closed network or eth0.</li>
+  <li>Change what you need: type over a field, move with Up/Down, change choices with Left/Right.</li>
+  <li>Press <b>F10</b> (or choose <i>Save and apply</i>). The change is live immediately; the status line says <i>Applied</i>.</li>
+</ol>
+<figure><img src="../../marketing/2026-12-05/screens/03-closed-network.png" alt=""><figcaption>Setting up a closed network.</figcaption></figure>
+<table>
+  <tr><th>Field</th><th>Meaning</th></tr>
+  <tr><td>Name</td><td>A label shown on the dashboard.</td></tr>
+  <tr><td>Gateway</td><td>The appliance's own address on this network; lab machines use it as their default gateway and DNS server.</td></tr>
+  <tr><td>Prefix length</td><td>Subnet size, 8 to 30 (24 = 255.255.255.0).</td></tr>
+  <tr><td>DHCP server</td><td>Hands out addresses from the first to the last address. Turn it off if the lab has its own DHCP server.</td></tr>
+  <tr><td>Outbound access</td><td><b>Internet only</b> (default): Internet yes, every private range (including the uplink LAN) blocked. <b>Internet and uplink LAN</b>: also reach the eth0 network. <b>None</b>: fully closed, no DNS either.</td></tr>
+</table>
+<div class="note"><b>Separate by default.</b> Closed networks cannot reach each other. To let them, press <b>O</b> and tick <i>Closed nets reach each other</i>.</div>
+</section>
+
+<section>
+<h2><span class="num">7</span>Connect your lab machines</h2>
+<p>Attach each lab machine (server, switch, client) to the same private switch or LAN segment as the closed network's adapter.</p>
+<ul>
+  <li><b>With DHCP on:</b> the machine gets an address, the gateway and DNS automatically. Leases appear on the Info screen.</li>
+  <li><b>With a fixed address:</b> use an address in the subnet outside the DHCP range, the closed network's gateway as default gateway, and the same address as DNS server.</li>
+  <li><b>Check it:</b> from the machine, ping the gateway and an Internet address such as 1.1.1.1.</li>
+</ul>
+<div class="note"><b>Moving adapters live.</b> You can move an adapter to another switch, disconnect it or add new ones while Proxy.meNOW! runs. An adapter that disappears and comes back is set up again automatically.</div>
+<h3>What reaches what</h3>
+<table>
+  <tr><th>From</th><th>To</th><th>Allowed?</th></tr>
+  <tr><td>Closed network</td><td>Internet</td><td>Yes, unless the network is set to None</td></tr>
+  <tr><td>Closed network</td><td>Uplink LAN and other private ranges</td><td>Only with <i>Internet and uplink LAN</i></td></tr>
+  <tr><td>Closed network</td><td>Another closed network</td><td>Only when <i>Closed nets reach each other</i> is on</td></tr>
+  <tr><td>Uplink side</td><td>Any closed network or the appliance</td><td>Never (only ping replies from the appliance)</td></tr>
+</table>
+<p class="small">The appliance answers ping on all of its own addresses. A machine on eth1 that pings eth2's gateway address gets a reply from the appliance itself; that is not a path into the other network.</p>
+</section>
+
+<section>
+<h2><span class="num">8</span>Ping, trace and sweep</h2>
+<h3>Ping several devices at once</h3>
+<p>On the <b>Ping</b> screen press <b>N</b> and type one or more addresses separated by spaces, or a range such as <code>172.20.10.40-50</code>. Each address gets its own continuous ping with state, last and average time, loss and a history bar (green = answer, dot = no answer, ! = unreachable). Options: <b>send from</b> a specific appliance address, interval, payload size (1472 tests a full 1500-byte MTU) and TTL.</p>
+<figure><img src="../../marketing/2026-12-05/screens/02-ping.png" alt=""><figcaption>Ping screen with several pings at once.</figcaption></figure>
+<p><b>G</b> adds the uplink gateway and 1.1.1.1. <b>Space</b> pauses or resumes the selected ping, <b>R</b> resets it, <b>Del</b> removes it, <b>C</b> clears all.</p>
+<h3>Traceroute and subnet sweep</h3>
+<p>On the <b>Trace</b> screen, <b>T</b> runs a traceroute and <b>W</b> sweeps a subnet: every address is pinged once and the ones that answer are listed with their response time. Enter runs the selected job again.</p>
+<figure><img src="../../marketing/2026-12-05/screens/04-trace-sweep.png" alt=""><figcaption>A subnet sweep lists every device that answered.</figcaption></figure>
+</section>
+
+<section>
+<h2><span class="num">9</span>Info, options and power</h2>
+<p>The <b>Info</b> screen shows the routing table, the DHCP leases the appliance handed out, the LLDP neighbours per adapter and the upstream DNS servers.</p>
+<figure><img src="../../marketing/2026-12-05/screens/05-info.png" alt=""><figcaption>Info screen.</figcaption></figure>
+<table>
+  <tr><th>Option (key O)</th><th>Default</th><th>Effect</th></tr>
+  <tr><td>Hostname</td><td>proxy-menow</td><td>Name of the appliance, also announced by LLDP.</td></tr>
+  <tr><td>Closed nets reach each other</td><td>Off</td><td>On allows routing between closed networks.</td></tr>
+  <tr><td>Announce LLDP on eth0</td><td>On</td><td>Off stops announcing the appliance on the uplink network; closed networks always announce.</td></tr>
+</table>
+<p><b>X</b> restarts or powers off the appliance. <b>S</b> opens a root shell on the console for advanced troubleshooting; type <code>exit</code> to return.</p>
+</section>
+
+<section>
+<h2><span class="num">10</span>Troubleshooting</h2>
+<table>
+  <tr><th>What you see</th><th>What to do</th></tr>
+  <tr><td>Hyper-V: "The image's hash and certificate are not allowed" or no boot</td><td>Turn Secure Boot off (Settings &rarr; Security) and make the DVD drive the first boot device.</td></tr>
+  <tr><td>Boot stops while unpacking</td><td>Give the VM at least 1024 MB of fixed memory.</td></tr>
+  <tr><td>eth0 has an address but Internet FAIL</td><td>The uplink may need a sign-in page (captive portal on guest Wi-Fi), which the appliance cannot accept. Use another uplink or a fixed address on a network without a portal.</td></tr>
+  <tr><td>A closed network overlaps the eth0 network</td><td>The console refuses to save it. Pick another subnet; the suggestion skips the eth0 network.</td></tr>
+  <tr><td>Lab machines get an unexpected address</td><td>Another DHCP server is on that switch (for example VMware's host-only network). Use a private switch or LAN segment, or turn off the other DHCP server.</td></tr>
+  <tr><td>Adapters in an unexpected eth order</td><td>Match by MAC address; the order Linux finds adapters can differ from the VM settings.</td></tr>
+  <tr><td>No LLDP neighbours</td><td>Many virtual switches do not pass LLDP frames. An empty list is not a fault.</td></tr>
+  <tr><td>Settings gone after a restart</td><td>Expected: the appliance keeps settings in memory only.</td></tr>
+</table>
+<h3>Optional: configuration floppy</h3>
+<p>Earlier versions read their settings from a virtual floppy (<code>config.vfd</code>) made with the Proxy.meNOW! Configurator. That still works: a floppy found at start is applied and the console shows <i>Floppy configuration active</i>. On BIOS VMs, put the CD before the floppy in the boot order. Setting up an adapter on the console replaces the floppy settings.</p>
+</section>
+
+<section>
+<h2><span class="num">11</span>Reference</h2>
+<table>
+  <tr><th>Item</th><th>Value</th></tr>
+  <tr><td>Version</td><td>0.6.0 (Debian 12 live system, Linux 6.1)</td></tr>
+  <tr><td>Uplink</td><td>eth0, DHCP by default</td></tr>
+  <tr><td>Closed network suggestion</td><td>eth<i>n</i> &rarr; 172.20.<i>n</i>0.1/24, DHCP .100&ndash;.199, Internet only</td></tr>
+  <tr><td>Services on closed networks</td><td>DHCP (UDP 67), DNS forwarding (UDP/TCP 53), ping</td></tr>
+  <tr><td>Services on eth0</td><td>None; only replies, ping and the DHCP client</td></tr>
+  <tr><td>LLDP</td><td>Announced every 10 seconds on all adapters (eth0 optional)</td></tr>
+  <tr><td>Remote management</td><td>None; everything is done on the VM console</td></tr>
+  <tr><td>IP version</td><td>IPv4 only</td></tr>
+</table>
+<h3>Security notes</h3>
+<ul>
+  <li>Keep private switches free of physical uplinks unless that exposure is intended.</li>
+  <li>The root shell (key S) is available to anyone with access to the VM console; protect console access in your hypervisor.</li>
+  <li>The appliance stores no passwords or keys and keeps no logs after power-off.</li>
+</ul>
+<p class="small" style="margin-top:8mm">Proxy.meNOW! is a meNOW! product &middot; menow.page. Open-source software; the Debian packages in the ISO keep their own licences.</p>
+</section>
+</body></html>
