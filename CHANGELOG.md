@@ -27,10 +27,12 @@
 - Saving a change only touches what changed: editing one closed network no
   longer restarts eth0's DHCP, and DHCP/DNS restarts only when its own
   settings change. Forwarding stays closed while firewall rules reload.
-- Tested in VMware Workstation: UEFI and BIOS boot, no floppy and floppy,
-  closed network with DHCP/DNS/NAT for a client VM, isolation of the uplink
-  LAN, policy change without packet loss, PCI hot-remove and rescan of a NIC.
-  Not yet run on Hyper-V.
+- Tested on the final build in VMware Workstation: UEFI and BIOS boot, no
+  floppy and floppy, two closed networks at once, DHCP/DNS/NAT for a client
+  VM, isolation of the uplink LAN, outbound policy change without packet
+  loss, DHCP pool change (DHCP/DNS restart) with DNS staying up, link
+  disconnect/reconnect and PCI hot-remove/rescan of a NIC with automatic
+  recovery. Not yet run on Hyper-V; real hot-add was simulated by PCI rescan.
 
 ## 0.5.0 - 2026-09-25
 
