@@ -55,11 +55,11 @@ class Colors:
         except curses.error:
             background = curses.COLOR_BLACK
         pairs = {
-            "title": (curses.COLOR_BLACK, curses.COLOR_CYAN),
+            "title": (curses.COLOR_WHITE, curses.COLOR_BLUE),
             "ok": (curses.COLOR_GREEN, background),
             "bad": (curses.COLOR_RED, background),
             "warn": (curses.COLOR_YELLOW, background),
-            "dim": (curses.COLOR_BLUE, background),
+            "dim": (curses.COLOR_WHITE, background),
             "select": (curses.COLOR_BLACK, curses.COLOR_WHITE),
             "key": (curses.COLOR_CYAN, background),
         }

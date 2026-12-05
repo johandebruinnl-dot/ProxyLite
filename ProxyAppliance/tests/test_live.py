@@ -175,12 +175,29 @@ class ApplyTests(unittest.TestCase):
             self.assertEqual(len(saved["closed"]), 2)
         joined = [" ".join(item) for item in runner.commands]
         self.assertIn("ip -4 address flush dev eth3", joined)
-        self.assertNotIn("ip -4 address flush dev eth1", joined)
         self.assertIn("networkctl reconfigure eth1", joined)
+        self.assertIn("iptables -P FORWARD DROP", joined)
         self.assertTrue(any(item.startswith("dnsmasq --conf-file=") for item in joined))
         self.assertTrue(any("-s 172.20.10.0/24" in item for item in joined))
         self.assertFalse(any("172.20.20.0/24" in item for item in joined), "absent eth2 is skipped")
         self.assertEqual(len(warnings), 1)
+
+    def test_reapply_only_touches_changed_adapters(self):
+        settings = live.LiveSettings(closed=[closed("eth1")])
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            live.apply(settings, ["eth0", "eth1"], runner=Recorder(), root=root)
+            again = Recorder()
+            live.apply(settings, ["eth0", "eth1"], runner=again, root=root)
+            self.assertFalse(any(item[0] == "networkctl" for item in again.commands), "nothing changed")
+            settings.closed[0].gateway = "172.20.11.1"
+            settings.closed[0].dhcp_start, settings.closed[0].dhcp_end = live.suggest_pool("172.20.11.1", 24)
+            edit = Recorder()
+            live.apply(settings, ["eth0", "eth1"], runner=edit, root=root)
+        joined = [" ".join(item) for item in edit.commands]
+        self.assertIn("networkctl reconfigure eth1", joined)
+        self.assertIn("ip -4 address flush dev eth1", joined)
+        self.assertNotIn("networkctl reconfigure eth0", joined, "an eth1 edit must not restart eth0's DHCP")
 
     def test_apply_refuses_invalid_settings_before_touching_anything(self):
         runner = Recorder()

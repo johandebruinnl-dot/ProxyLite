@@ -448,17 +448,31 @@ def apply(
     config = build_appliance_config(settings, present)
     closed = active_closed(settings, present)
 
+    # Rewrite only what changed: networkd reconfigures a link whose file
+    # changes, and restarting eth0's DHCP for an eth1 edit would cut the uplink
+    # (and can leave a second lease behind).
     netdir = root / NETWORKD_DIR.relative_to("/")
     netdir.mkdir(parents=True, exist_ok=True)
+    wanted = networkd_files(settings, present)
+    changed: set[str] = set()
     for old in netdir.glob("*-eth*.network"):
-        old.unlink()
-    for name, content in networkd_files(settings, present).items():
-        (netdir / name).write_text(content, encoding="utf-8")
+        if old.name not in wanted:
+            old.unlink()
+            changed.add(old.name.split("-", 1)[1].removesuffix(".network"))
+    for name, content in wanted.items():
+        path = netdir / name
+        try:
+            same = path.read_text(encoding="utf-8") == content
+        except OSError:
+            same = False
+        if not same:
+            path.write_text(content, encoding="utf-8")
+            changed.add(name.split("-", 1)[1].removesuffix(".network"))
 
     configured = {UPLINK} | {item.adapter for item in closed}
     for adapter in present:
         runner.run(["ip", "link", "set", "dev", adapter, "up"], allow_failure=True)
-        if adapter not in configured:
+        if adapter not in configured and adapter in changed:
             runner.run(["ip", "-4", "address", "flush", "dev", adapter], allow_failure=True)
     if settings.hostname and root == Path("/"):
         try:
@@ -466,12 +480,18 @@ def apply(
             Path("/etc/hostname").write_text(settings.hostname + "\n", encoding="ascii")
         except OSError:
             pass
-    runner.run(["networkctl", "reload"], allow_failure=True)
-    for adapter in sorted(configured & set(present), key=adapter_index):
-        runner.run(["networkctl", "reconfigure", adapter], allow_failure=True)
+    if changed:
+        runner.run(["networkctl", "reload"], allow_failure=True)
+        for adapter in sorted(configured & set(present) & changed, key=adapter_index):
+            if adapter != UPLINK:
+                # Drop an old address before networkd sets the new one.
+                runner.run(["ip", "-4", "address", "flush", "dev", adapter], allow_failure=True)
+            runner.run(["networkctl", "reconfigure", adapter], allow_failure=True)
 
     if root == Path("/"):
         Path("/proc/sys/net/ipv4/ip_forward").write_text("1\n", encoding="ascii")
+    # Keep forwarding closed while the chains are flushed and rebuilt.
+    runner.run(["iptables", "-P", "FORWARD", "DROP"], allow_failure=True)
     _apply_iptables(appliance.iptables_commands(config), runner)
     _apply_iptables(input_commands(settings, present), runner)
 
@@ -618,7 +638,8 @@ def upstream_dns() -> list[str]:
         text = Path(UPSTREAM_RESOLV).read_text(encoding="ascii")
     except OSError:
         return []
-    return [line.split()[1] for line in text.splitlines() if line.startswith("nameserver") and len(line.split()) > 1]
+    servers = [line.split()[1] for line in text.splitlines() if line.startswith("nameserver") and len(line.split()) > 1]
+    return list(dict.fromkeys(servers))
 
 
 def parse_lldp_neighbors(text: str) -> dict[str, str]:
