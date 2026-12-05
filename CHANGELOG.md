@@ -19,7 +19,18 @@
 - Pinger: many continuous pings at once (lists and ranges such as
   172.20.10.40-50), each with source address, interval, payload size and TTL,
   pause/reset/remove, loss and a history bar; traceroute; and a subnet sweep.
-- The floppy path still works: a VFD found at boot is applied as before.
+- The floppy path still works: a VFD found at boot is applied as before, and
+  the console then shows that configuration. Without a floppy, or with an
+  empty drive, the console configures the appliance.
+- Fix: a VFD with DHCP enabled hung the boot step (dnsmasq logged to the
+  caller's pipe); this was also present in 0.5.0.
+- Saving a change only touches what changed: editing one closed network no
+  longer restarts eth0's DHCP, and DHCP/DNS restarts only when its own
+  settings change. Forwarding stays closed while firewall rules reload.
+- Tested in VMware Workstation: UEFI and BIOS boot, no floppy and floppy,
+  closed network with DHCP/DNS/NAT for a client VM, isolation of the uplink
+  LAN, policy change without packet loss, PCI hot-remove and rescan of a NIC.
+  Not yet run on Hyper-V.
 
 ## 0.5.0 - 2026-09-25
 

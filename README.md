@@ -144,6 +144,11 @@ and uplink LAN*, or *None*. Nothing on the eth0 side can connect in.
    Match adapters by MAC address (Hyper-V Manager, adapter, Advanced Features).
 
 `ProxyAppliance/New-ProxyLiteHyperV.ps1` creates such a VM.
+The eth numbers follow the order in which Linux finds the adapters, which is
+not always the order in the VM settings (VMware swapped eth1 and eth2 in a
+test), so always match by MAC address.
+On a guest Wi-Fi with a sign-in page (captive portal), eth0 gets an address
+but no Internet, because the appliance has no browser to accept the portal.
 Generation 1 VMs work too, but Hyper-V only adds network adapters to them while
 they are off.
 
