@@ -18,7 +18,8 @@ from typing import Iterable
 
 
 MAX_CONFIG_BYTES = 1_474_560
-INTERFACE_RE = re.compile(r"eth([0-9])$")
+INTERFACE_RE = re.compile(r"eth([0-9]{1,2})$")
+FLOPPY_MARKER = Path("/run/proxylite/floppy-config.txt")
 
 
 class ApplianceConfigError(RuntimeError):
@@ -560,7 +561,10 @@ def apply_config(config: ApplianceConfig) -> None:
 
     pid_file = Path("/run/proxylite-dnsmasq.pid")
     if pid_file.exists():
-        _run(["kill", pid_file.read_text(encoding="ascii").strip()], allow_failure=True)
+        try:
+            os.kill(int(pid_file.read_text(encoding="ascii").strip()), 15)
+        except (OSError, ValueError):
+            pass
         pid_file.unlink(missing_ok=True)
     if config.dhcp_pools:
         dnsmasq_path = Path("/run/proxylite-dnsmasq.conf")
@@ -625,14 +629,31 @@ def main(argv: Iterable[str] | None = None) -> int:
     parser.add_argument("config", nargs="?", default="/dev/fd0")
     parser.add_argument("--check", action="store_true", help="validate and print a summary without changing the host")
     parser.add_argument("--wait-seconds", type=int, default=30, help="wait for the configuration device (default: 30)")
+    parser.add_argument(
+        "--optional",
+        action="store_true",
+        help="no floppy, an empty floppy or an unreadable drive is not an error (live console mode)",
+    )
     args = parser.parse_args(argv)
     try:
-        _wait_for_config(Path(args.config), max(0, args.wait_seconds))
-        config = load_config(args.config)
+        try:
+            _wait_for_config(Path(args.config), max(0, args.wait_seconds))
+            data = _read_config_bytes(Path(args.config))
+        except (ApplianceConfigError, OSError) as exc:
+            if not args.optional:
+                raise
+            print(f"ProxyLite: no floppy configuration ({exc}); use the live console on screen", flush=True)
+            return 0
+        config = parse_config_bytes(data)
         if args.check:
             print(config_summary(config))
         else:
             apply_config(config)
+            try:
+                FLOPPY_MARKER.parent.mkdir(parents=True, exist_ok=True)
+                FLOPPY_MARKER.write_text(config_summary(config) + "\n", encoding="utf-8")
+            except OSError:
+                pass
         return 0
     except (ApplianceConfigError, OSError) as exc:
         print(f"ProxyLite configuration failed: {exc}", file=sys.stderr, flush=True)

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.0-live - unreleased (branch live-console)
+
+- Boot without a virtual floppy: the ISO alone is enough. A full-screen live
+  console on tty1 configures the appliance while it runs.
+- eth0 is the uplink with Internet access (DHCP or static). Every other adapter
+  can become a closed network with its own gateway, optional DHCP pool and an
+  outbound policy: Internet only (private ranges blocked), Internet and the
+  uplink LAN, or none.
+- Closed networks get NAT out through eth0, DNS forwarding from the appliance,
+  and stay separate from each other unless switched on. Nothing from the eth0
+  side can open a connection into a closed network or to the appliance.
+- Adapters are detected while the appliance runs (for example a network adapter
+  hot-added to a Hyper-V Generation 2 VM); a set-up adapter that comes back is
+  configured again automatically. Adapters beyond eth9 are supported.
+- LLDP: lldpd announces the appliance on every adapter (optional on eth0) and
+  the console shows each adapter's neighbour.
+- Pinger: many continuous pings at once (lists and ranges such as
+  172.20.10.40-50), each with source address, interval, payload size and TTL,
+  pause/reset/remove, loss and a history bar; traceroute; and a subnet sweep.
+- The floppy path still works: a VFD found at boot is applied as before.
+
 ## 0.5.0 - 2026-09-25
 
 - Add arbitrary persistent Router-mode downstream static routes with selectable

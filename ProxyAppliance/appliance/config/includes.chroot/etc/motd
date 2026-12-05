@@ -1,7 +1,8 @@
 ProxyLite Open Network Appliance
 
-This diskless system is configured from /dev/fd0 at boot.
-Configuration status: systemctl status proxylite-appliance
-Boot log: journalctl -u proxylite-appliance
+The live console runs on tty1 (Alt+F1). Leave this shell with: exit
+An optional virtual floppy (/dev/fd0) is still read at boot.
+Console log: journalctl -u proxylite-console
+Floppy log:  journalctl -u proxylite-appliance
 
 No remote management service is installed.

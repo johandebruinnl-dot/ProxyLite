@@ -112,6 +112,41 @@ cd ProxyAppliance
 A two-network example is available at
 [`ProxyAppliance/examples/two-network-profile.json`](ProxyAppliance/examples/two-network-profile.json).
 
+## Live console (no floppy needed)
+
+The `live-console` branch boots straight into a full-screen, keyboard-driven
+console on the VM screen. No virtual floppy is required.
+
+| Key | Screen | What it does |
+| --- | --- | --- |
+| `1` | Network | Every adapter as it appears, with MAC, link, address, DHCP and LLDP neighbour. `Enter` sets one up; saving applies it at once. |
+| `2` | Ping | `N` starts pings to several addresses at once (`172.20.10.40 8.8.8.8` or `172.20.10.40-50`), with source, interval, size and TTL. `G` pings the uplink gateway and 1.1.1.1. `Space` pauses, `R` resets, `Del` removes. |
+| `3` | Trace | `T` traceroute, `W` sweeps a subnet and lists who answered. |
+| `4` | Info | Routes, DHCP leases handed out, LLDP neighbours, upstream DNS. |
+
+`O` opens options (hostname, let closed networks reach each other, LLDP on
+eth0), `S` opens a root shell and `X` restarts or powers off. Settings live in
+memory: a restart forgets them.
+
+Roles: **eth0 is always the uplink** to the network with Internet access. Each
+other adapter can be a **closed network**: the appliance is its gateway, can
+hand out DHCP and DNS, and NATs its traffic out through eth0. Outbound policy
+per closed network is *Internet only* (all private ranges blocked), *Internet
+and uplink LAN*, or *None*. Nothing on the eth0 side can connect in.
+
+### Hyper-V (Generation 2) quick start
+
+1. New VM, **Generation 2**, no virtual disk, **1 GB static memory**.
+2. Firmware: **Secure Boot off**, boot from the DVD drive with the ISO.
+3. Network adapter 1 on the external switch (becomes eth0).
+4. Start the VM. Add network adapters on **Private** switches whenever you
+   like, also while it runs: they appear on the Network screen as `NEW`.
+   Match adapters by MAC address (Hyper-V Manager, adapter, Advanced Features).
+
+`ProxyAppliance/New-ProxyLiteHyperV.ps1` creates such a VM.
+Generation 1 VMs work too, but Hyper-V only adds network adapters to them while
+they are off.
+
 ## Proxy mode versus Router mode
 
 | Mode | Production route destination | Address translation | Pinholes | Best use |

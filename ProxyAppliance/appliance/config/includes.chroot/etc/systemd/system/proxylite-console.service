@@ -1,0 +1,23 @@
+[Unit]
+Description=ProxyLite live console on tty1
+Wants=systemd-networkd.service lldpd.service
+After=proxylite-appliance.service systemd-networkd.service systemd-resolved.service lldpd.service
+Conflicts=getty@tty1.service
+
+[Service]
+Type=simple
+Environment=TERM=linux ESCDELAY=25 PYTHONUNBUFFERED=1
+ExecStartPre=-/usr/bin/setterm --blank 0 --powersave off --term linux
+ExecStart=/usr/bin/python3 /usr/local/lib/proxylite/console.py
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=no
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

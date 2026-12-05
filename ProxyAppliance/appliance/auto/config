@@ -17,5 +17,5 @@ lb config noauto \
   --iso-publisher "ProxyLite contributors" \
   --iso-volume "PROXYLITE" \
   --image-name proxylite-appliance-amd64 \
-  --bootappend-live "boot=live components hostname=proxylite username=proxylite net.ifnames=0 biosdevname=0 ipv6.disable=1 quiet" \
+  --bootappend-live "boot=live components hostname=proxylite username=proxylite net.ifnames=0 biosdevname=0 ipv6.disable=1 consoleblank=0 loglevel=3 quiet" \
   "${@}"

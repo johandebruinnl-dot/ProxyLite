@@ -1,19 +1,18 @@
 [Unit]
-Description=ProxyLite network appliance configuration
+Description=ProxyLite network appliance configuration from an optional virtual floppy
 Wants=systemd-networkd.service systemd-udev-settle.service
 After=systemd-networkd.service systemd-udev-settle.service
-Before=multi-user.target
+Before=multi-user.target proxylite-console.service
 
 [Service]
 Type=oneshot
 ExecStartPre=-/sbin/modprobe floppy
 ExecStartPre=-/sbin/modprobe xt_NETMAP
-ExecStart=/usr/bin/python3 /usr/local/lib/proxylite/appliance.py --wait-seconds 30 /dev/fd0
+# Without a floppy the live console on tty1 does the configuration.
+ExecStart=/usr/bin/python3 /usr/local/lib/proxylite/appliance.py --optional --wait-seconds 3 /dev/fd0
 RemainAfterExit=yes
-Restart=on-failure
-RestartSec=10s
-StandardOutput=journal+console
-StandardError=journal+console
+StandardOutput=journal
+StandardError=journal
 
 [Install]
 WantedBy=multi-user.target

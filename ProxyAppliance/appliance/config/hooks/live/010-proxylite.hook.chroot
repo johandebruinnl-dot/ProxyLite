@@ -4,6 +4,8 @@ set -eu
 systemctl enable systemd-networkd.service
 systemctl enable systemd-resolved.service
 systemctl enable proxylite-appliance.service
+systemctl enable proxylite-console.service
+systemctl enable lldpd.service
 systemctl disable networking.service 2>/dev/null || true
 systemctl mask getty@.service serial-getty@.service
 ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
