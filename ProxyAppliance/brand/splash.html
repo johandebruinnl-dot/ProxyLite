@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- Boot splash and logo source. Render with headless Chrome:
+     chrome --headless --screenshot=splash.png --window-size=800,600 "splash.html?w=800&h=600"
+     ?mode=logo renders the logo on a transparent background. -->
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: "Instrument Sans"; src: url("fonts/InstrumentSans-latin-wght.woff2") format("woff2"); font-weight: 400 700; }
+@font-face { font-family: "DM Sans"; src: url("fonts/DMSans-latin-wght.woff2") format("woff2"); font-weight: 400 700; }
+html, body { margin: 0; height: 100%; }
+body { background: #111522; color: #F4F6FC; font-family: "DM Sans", sans-serif; overflow: hidden;
+       display: flex; align-items: flex-start; justify-content: center; padding-top: 9vh; box-sizing: border-box; }
+body.logo { background: transparent; align-items: center; padding-top: 0; }
+.wrap { display: flex; flex-direction: column; align-items: center; gap: 0; }
+.lockup { display: flex; align-items: center; gap: 0.32em; font-size: var(--size, 64px); }
+.lockup img { height: 1.6em; }
+.word { font-family: "Instrument Sans", sans-serif; font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
+.word .accent { color: inherit; }
+.tag { margin-top: 18px; color: #BEC7D7; font-size: calc(var(--size, 64px) * 0.3); letter-spacing: 0.01em; }
+.foot { position: fixed; bottom: 22px; width: 100%; text-align: center; color: #526078; font-size: 15px; }
+.foot b { color: #BEC7D7; font-weight: 600; }
+.glow { position: fixed; inset: auto -10% -45% -10%; height: 70%; background: radial-gradient(closest-side, rgba(246,148,44,.16), transparent); }
+</style></head>
+<body>
+<div class="glow" id="glow"></div>
+<div class="wrap">
+  <div class="lockup"><img src="proxy-menow-icon.svg" alt=""><span class="word">Proxy.<span class="accent">meNOW!</span></span></div>
+  <div class="tag" id="tag">Live network appliance for test labs &middot; a meNOW! product</div>
+</div>
+
+<script>
+const q = new URLSearchParams(location.search);
+const h = Number(q.get("h") || 600);
+document.documentElement.style.setProperty("--size", Math.round(h / 9.5) + "px");
+if (q.get("mode") === "logo") {
+  document.body.classList.add("logo");
+  ["tag", "glow"].forEach(id => document.getElementById(id).remove());
+}
+</script>
+</body></html>

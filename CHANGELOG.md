@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.6.0-live - unreleased (branch live-console)
+## 0.6.0 - 2026-12-05
+
+- Renamed to **Proxy.meNOW!**, a meNOW! product: console, boot screen,
+  Configurator title and Hyper-V helper show the new name and the meNOW!
+  navy and orange colours; default hostname `proxy-menow`. Internal names
+  (repository, folders, ISO file name, services, firewall chains) stay ProxyLite.
 
 - Boot without a virtual floppy: the ISO alone is enough. A full-screen live
   console on tty1 configures the appliance while it runs.

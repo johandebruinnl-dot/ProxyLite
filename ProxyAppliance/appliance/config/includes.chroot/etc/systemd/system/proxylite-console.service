@@ -1,5 +1,5 @@
 [Unit]
-Description=ProxyLite live console on tty1
+Description=Proxy.meNOW! live console on tty1
 Wants=systemd-networkd.service lldpd.service
 After=proxylite-appliance.service systemd-networkd.service systemd-resolved.service lldpd.service
 Conflicts=getty@tty1.service

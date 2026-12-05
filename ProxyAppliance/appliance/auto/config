@@ -13,9 +13,9 @@ lb config noauto \
   --security true \
   --updates true \
   --checksums sha256 \
-  --iso-application "ProxyLite Open Network Appliance" \
-  --iso-publisher "ProxyLite contributors" \
-  --iso-volume "PROXYLITE" \
+  --iso-application "Proxy.meNOW! network appliance" \
+  --iso-publisher "meNOW! (menow.page)" \
+  --iso-volume "PROXYMENOW" \
   --image-name proxylite-appliance-amd64 \
-  --bootappend-live "boot=live components hostname=proxylite username=proxylite net.ifnames=0 biosdevname=0 ipv6.disable=1 consoleblank=0 loglevel=3 quiet" \
+  --bootappend-live "boot=live components hostname=proxy-menow username=proxylite net.ifnames=0 biosdevname=0 ipv6.disable=1 consoleblank=0 loglevel=3 quiet" \
   "${@}"

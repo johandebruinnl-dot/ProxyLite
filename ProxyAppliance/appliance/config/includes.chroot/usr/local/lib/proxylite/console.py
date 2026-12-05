@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""ProxyLite live console: full-screen setup and diagnostics on tty1.
+"""Proxy.meNOW! live console: full-screen setup and diagnostics on tty1.
 
 Keyboard only, plain text, works on the Hyper-V and VMware VM consoles.
 
@@ -25,7 +25,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import live  # noqa: E402
 import pinger  # noqa: E402
 
-VERSION = "0.6.0-live"
+VERSION = "0.6.0"
+PRODUCT = "Proxy.meNOW!"
+
+# meNOW! palette for the Linux console (navy canvas, orange accents).
+# Index: 0 black 1 red 2 green 3 yellow 4 blue 5 magenta 6 cyan 7 white, 8-15 bright.
+PALETTE = (
+    "111522", "F25F5C", "4ADE80", "F6942C", "1A2030", "C084FC", "FFAE55", "BEC7D7",
+    "343C50", "FF8A80", "86EFAC", "FFC27A", "4A5470", "D8B4FE", "FFC58A", "F4F6FC",
+)
+
+
+def brand_palette() -> None:
+    """Recolour the Linux virtual console; other terminals ignore this."""
+    if os.environ.get("TERM", "") != "linux":
+        return
+    try:
+        sequence = "".join(f"\x1b]P{index:X}{value}" for index, value in enumerate(PALETTE))
+        sys.stdout.write(sequence)
+        sys.stdout.flush()
+    except OSError:
+        pass
 VIEWS = ("Network", "Ping", "Trace", "Info")
 REFRESH_SECONDS = 2.0
 LLDP_SECONDS = 5.0
@@ -39,6 +59,7 @@ CHECK_SECONDS = 20.0
 
 class Colors:
     title = 0
+    brand = 0
     ok = 0
     bad = 0
     warn = 0
@@ -56,11 +77,12 @@ class Colors:
             background = curses.COLOR_BLACK
         pairs = {
             "title": (curses.COLOR_WHITE, curses.COLOR_BLUE),
+            "brand": (curses.COLOR_YELLOW, curses.COLOR_BLUE),
             "ok": (curses.COLOR_GREEN, background),
             "bad": (curses.COLOR_RED, background),
             "warn": (curses.COLOR_YELLOW, background),
             "dim": (curses.COLOR_WHITE, background),
-            "select": (curses.COLOR_BLACK, curses.COLOR_WHITE),
+            "select": (curses.COLOR_BLACK, curses.COLOR_YELLOW),
             "key": (curses.COLOR_CYAN, background),
         }
         for index, (name, (fg, bg)) in enumerate(pairs.items(), 1):
@@ -395,6 +417,7 @@ class Console:
 
     def start(self) -> None:
         Colors.init()
+        brand_palette()
         curses.curs_set(0)
         self.screen.keypad(True)
         self.screen.timeout(250)
@@ -485,7 +508,9 @@ class Console:
             self.seen_at_start = {item.name for item in adapters}
 
         fill(screen, 0, Colors.title)
-        put(screen, 0, 1, f"ProxyLite live console {VERSION}", Colors.title)
+        put(screen, 0, 1, "Proxy.", Colors.title)
+        put(screen, 0, 7, "meNOW!", Colors.brand | curses.A_BOLD)
+        put(screen, 0, 14, f"live console {VERSION}", Colors.title)
         uplink = ", ".join(addresses.get(live.UPLINK, [])) or "no address"
         status = f"host {self.settings.hostname}  eth0 {uplink}"
         put(screen, 0, 38, status, Colors.title, width - 50)
@@ -683,7 +708,8 @@ class Console:
         lines += [("", 0), ("UPLINK", curses.A_BOLD)]
         lines += [(f"  default route {gateway or 'none'}   upstream DNS {', '.join(live.upstream_dns()) or 'none'}", 0)]
         lines += [("", 0), ("THIS APPLIANCE", curses.A_BOLD)]
-        lines += [(f"  ProxyLite {VERSION}, diskless; settings live in memory and are lost at power-off.", 0)]
+        lines += [(f"  {PRODUCT} {VERSION}, a meNOW! product (menow.page). Diskless: settings live in memory", 0)]
+        lines += [("  and are lost at power-off.", 0)]
         lines += [("  Closed networks: DHCP and DNS from the appliance, outbound NAT through eth0, no inbound.", 0)]
         if self.floppy:
             lines += [("  Floppy configuration: " + self.floppy.replace("\n", "  "), Colors.warn)]
@@ -1048,13 +1074,14 @@ class Console:
     def shell(self) -> None:
         curses.def_prog_mode()
         curses.endwin()
-        print("\nProxyLite root shell. Type 'exit' to return to the console.\n", flush=True)
+        print(f"\n{PRODUCT} root shell. Type 'exit' to return to the console.\n", flush=True)
         try:
             subprocess.call(["/bin/bash", "--login"])
         except OSError as exc:
             print(f"Cannot start a shell: {exc}")
             time.sleep(2)
         curses.reset_prog_mode()
+        brand_palette()
         self.screen.clear()
         curses.curs_set(0)
 

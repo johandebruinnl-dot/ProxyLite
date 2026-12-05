@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Creates a diskless Generation 2 Hyper-V VM that boots the ProxyLite live ISO.
+  Creates a diskless Generation 2 Hyper-V VM that boots the Proxy.meNOW! live ISO.
 
 .DESCRIPTION
   eth0 (the first adapter) goes on the external switch that has Internet
@@ -22,7 +22,7 @@ param(
     [Parameter(Mandatory)] [string] $IsoPath,
     [Parameter(Mandatory)] [string] $ExternalSwitch,
     [string[]] $PrivateSwitch = @(),
-    [string] $Name = "ProxyLite",
+    [string] $Name = "Proxy.meNOW",
     [string] $Path,
     [int] $MemoryMB = 1024,
     [switch] $Start
@@ -30,7 +30,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-if ($MemoryMB -lt 1024) { throw "ProxyLite needs at least 1024 MB; less fails while unpacking the live image." }
+if ($MemoryMB -lt 1024) { throw "Proxy.meNOW! needs at least 1024 MB; less fails while unpacking the live image." }
 $iso = (Resolve-Path -LiteralPath $IsoPath).Path
 if (Get-VM -Name $Name -ErrorAction SilentlyContinue) { throw "A VM named '$Name' already exists. Choose another -Name." }
 if (-not (Get-VMSwitch -Name $ExternalSwitch -ErrorAction SilentlyContinue)) {

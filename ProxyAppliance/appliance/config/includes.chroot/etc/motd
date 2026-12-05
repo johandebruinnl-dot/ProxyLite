@@ -1,4 +1,4 @@
-ProxyLite Open Network Appliance
+Proxy.meNOW! network appliance - a meNOW! product (menow.page)
 
 The live console runs on tty1 (Alt+F1). Leave this shell with: exit
 An optional virtual floppy (/dev/fd0) is still read at boot.

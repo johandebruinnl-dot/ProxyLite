@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Concurrent ping, traceroute and subnet sweep for the ProxyLite console.
+"""Concurrent ping, traceroute and subnet sweep for the Proxy.meNOW! console.
 
 Every job runs in its own thread with fixed command arguments (no shell).
 The console polls the job objects; nothing here touches the screen.

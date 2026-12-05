@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Live (floppy-free) configuration for the ProxyLite appliance.
+"""Live (floppy-free) configuration for the Proxy.meNOW! appliance.
 
 The console on tty1 edits a :class:`LiveSettings` object.  This module turns
 those settings into the same systemd-networkd and iptables state that the
@@ -94,7 +94,7 @@ class ClosedNetwork:
 
 @dataclass
 class LiveSettings:
-    hostname: str = "proxylite"
+    hostname: str = "proxy-menow"
     uplink: UplinkSettings = field(default_factory=UplinkSettings)
     closed: list[ClosedNetwork] = field(default_factory=list)
     closed_can_talk: bool = False
@@ -119,7 +119,7 @@ class LiveSettings:
         uplink = UplinkSettings(**data.get("uplink", {}))
         closed = [ClosedNetwork(**item) for item in data.get("closed", [])]
         return cls(
-            hostname=data.get("hostname", "proxylite"),
+            hostname=data.get("hostname", "proxy-menow"),
             uplink=uplink,
             closed=closed,
             closed_can_talk=bool(data.get("closed_can_talk", False)),

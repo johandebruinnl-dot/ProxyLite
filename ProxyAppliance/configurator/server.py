@@ -1,4 +1,4 @@
-"""Dependency-free localhost web server for the Proxy Appliance Configurator."""
+"""Dependency-free localhost web server for the Proxy.meNOW! Configurator."""
 
 from __future__ import annotations
 
@@ -183,14 +183,14 @@ class ConfiguratorHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run the Proxy Appliance Configurator on localhost.")
+    parser = argparse.ArgumentParser(description="Run the Proxy.meNOW! Configurator on localhost.")
     parser.add_argument("--host", default="127.0.0.1", help="Bind address (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8787, help="TCP port (default: 8787)")
     parser.add_argument("--no-browser", action="store_true", help="Do not open the web browser automatically")
     args = parser.parse_args()
     server = ThreadingHTTPServer((args.host, args.port), ConfiguratorHandler)
     url = f"http://{args.host}:{server.server_port}/"
-    print(f"Proxy Appliance Configurator is running at {url}")
+    print(f"Proxy.meNOW! Configurator is running at {url}")
     print("Press Ctrl+C to stop it. Profiles stay in your browser unless you export them.")
     if not args.no_browser:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()

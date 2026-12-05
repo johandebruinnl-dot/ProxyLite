@@ -51,7 +51,7 @@ class ServerTests(unittest.TestCase):
     def test_static_page_and_security_headers(self):
         with self.request("/") as response:
             body = response.read().decode()
-            self.assertIn("Proxy Appliance Configurator", body)
+            self.assertIn("Proxy.meNOW! Configurator", body)
             self.assertIn("What the downstream side actually means", body)
             self.assertIn("Router / direct", body)
             self.assertIn("Do not assign the masquerade address to the VM", body)

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Proxy.meNOW!">
+  <!-- meNOW! family mark: an orange screen with the light corner; here one uplink
+       entering the gateway and splitting into three closed networks. -->
+  <path d="M76 13h22c11 0 18 7 18 18v21" fill="none" stroke="#fdb062" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="6" y="27" width="96" height="70" rx="18" fill="#ef7d1c"/>
+  <rect x="44" y="96" width="20" height="11" fill="#ef7d1c"/>
+  <rect x="28" y="104" width="52" height="11" rx="5.5" fill="#ef7d1c"/>
+  <g fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M28 62h20"/>
+    <path d="M48 62L72 44"/>
+    <path d="M48 62h24"/>
+    <path d="M48 62L72 80"/>
+  </g>
+  <g fill="#ffffff">
+    <circle cx="25" cy="62" r="7"/>
+    <circle cx="48" cy="62" r="6"/>
+    <circle cx="79" cy="44" r="7"/>
+    <circle cx="79" cy="62" r="7"/>
+    <circle cx="79" cy="80" r="7"/>
+  </g>
+</svg>

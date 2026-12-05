@@ -1,5 +1,5 @@
 [Unit]
-Description=ProxyLite network appliance configuration from an optional virtual floppy
+Description=Proxy.meNOW! network appliance configuration from an optional virtual floppy
 Wants=systemd-networkd.service systemd-udev-settle.service
 After=systemd-networkd.service systemd-udev-settle.service
 Before=multi-user.target proxylite-console.service
