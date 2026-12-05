@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LIB = ROOT / "appliance" / "config" / "includes.chroot" / "usr" / "local" / "lib" / "proxylite"
 INCLUDES = ROOT / "appliance" / "config" / "includes.chroot"
 sys.path.insert(0, str(LIB))
+sys.path.insert(0, str(ROOT))
 
 import appliance  # noqa: E402
 import live  # noqa: E402
@@ -301,6 +302,11 @@ class BootTests(unittest.TestCase):
             blank = Path(temp) / "blank.vfd"
             blank.write_bytes(b"\0" * 1024)
             self.assertEqual(appliance.main(["--optional", "--wait-seconds", "0", str(blank)]), 0)
+
+    def test_floppy_dhcp_does_not_log_to_the_callers_pipe(self):
+        from configurator.proxy_config import DEFAULT_PROFILE, build_config_xml
+        config = appliance.parse_config_bytes(build_config_xml(DEFAULT_PROFILE))
+        self.assertNotIn("log-facility=-", appliance.dnsmasq_config(config))
 
     def test_image_starts_console_and_lldp(self):
         hook = (ROOT / "appliance" / "config" / "hooks" / "live" / "010-proxylite.hook.chroot").read_text(encoding="utf-8")

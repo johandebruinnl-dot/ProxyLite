@@ -479,7 +479,10 @@ def iptables_commands(config: ApplianceConfig) -> list[list[str]]:
 
 
 def dnsmasq_config(config: ApplianceConfig) -> str:
-    lines = ["port=0", "bind-dynamic", "dhcp-authoritative", "log-dhcp", "log-facility=-"]
+    # No "log-facility=-": logging to stderr keeps the daemon attached to the
+    # caller's pipe, and the boot step then waits forever for it to close.
+    # dnsmasq logs to the journal instead.
+    lines = ["port=0", "bind-dynamic", "dhcp-authoritative", "log-dhcp"]
     interface_by_name = {item.name: item for item in config.interfaces}
     for pool in config.dhcp_pools:
         iface = interface_by_name[pool.interface]
