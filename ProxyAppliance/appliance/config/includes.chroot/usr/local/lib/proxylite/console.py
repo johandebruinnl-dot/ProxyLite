@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import live  # noqa: E402
 import pinger  # noqa: E402
 
-VERSION = "0.6.1"
+VERSION = "0.6.2"
 PRODUCT = "Proxy.meNOW!"
 
 # meNOW! palette for the Linux console (navy canvas, orange accents).
@@ -46,7 +46,7 @@ def brand_palette() -> None:
         sys.stdout.flush()
     except OSError:
         pass
-VIEWS = ("Network", "Ping", "Trace", "Info")
+VIEWS = ("Network", "Ping", "Trace", "Info", "Forwards")
 REFRESH_SECONDS = 2.0
 LLDP_SECONDS = 5.0
 CHECK_SECONDS = 20.0
@@ -548,8 +548,10 @@ class Console:
             self.draw_ping(body_top, body_bottom)
         elif self.view == 2:
             self.draw_trace(body_top, body_bottom)
-        else:
+        elif self.view == 3:
             self.draw_info(body_top, body_bottom, adapters, lldp, gateway)
+        else:
+            self.draw_forwards(body_top, body_bottom, addresses)
 
         put(screen, height - 3, 0, "-" * width, Colors.dim)
         put(screen, height - 2, 1, self.message, self.message_attr, width - 2)
@@ -561,13 +563,15 @@ class Console:
             brand_palette()
 
     def help_text(self) -> str:
-        common = "1-4/Tab view  S shell  X power"
+        common = "1-5/Tab view  S shell  X power"
         if self.view == 0:
             return f"Up/Down select  Enter set up  Del remove  O options  A re-apply  {common}"
         if self.view == 1:
             return f"N new ping(s)  G gateway+internet  Space pause  R reset  Del remove  C clear all  {common}"
         if self.view == 2:
             return f"T traceroute  W sweep subnet  Enter rerun  Del remove  {common}"
+        if self.view == 4:
+            return f"N new forward  Enter edit  Space on/off  Del remove  {common}"
         return f"Up/Down scroll  {common}"
 
     def draw_network(self, top: int, bottom: int, adapters: list[live.AdapterState], lldp: dict, gateway: str) -> None:
@@ -623,6 +627,9 @@ class Console:
             text = f"Uplink to the network with Internet access. Default route: {gateway or 'none yet'}."
             put(screen, y, 3, text, 0, width - 4)
             put(screen, y + 1, 3, f"Upstream DNS: {', '.join(live.upstream_dns()) or 'none yet'}.  LLDP announced here: {'yes' if self.settings.lldp_on_uplink else 'no'}.", 0, width - 4)
+            count = sum(1 for item in self.settings.forwards if item.enabled)
+            text = f"Port forwards into the lab: {count} (screen 5)." if count else "No port forwards: nothing from this side gets in (screen 5 adds them)."
+            put(screen, y + 2, 3, text, 0, width - 4)
         elif closed:
             text = (
                 f"Closed network {closed.network()}  gateway {closed.gateway}  outbound: {live.OUTBOUND_LABELS[closed.outbound]}"
@@ -637,7 +644,10 @@ class Console:
             if closed.dhcp_mode() == "relay":
                 relayed = ", ".join(closed.relay.replace(",", " ").split())
                 put(screen, y + 2, 3, f"DHCP requests are relayed to {relayed}.", 0, width - 4)
-            put(screen, y + 1, 3, f"Nothing on eth0's side can connect in; it {others}.", 0, width - 4)
+            inbound = [item for item in self.settings.forwards if item.enabled and self._forward_net(item) == closed.adapter]
+            first = (f"From eth0 only {len(inbound)} port forward(s) come in" if inbound
+                     else "Nothing on eth0's side can connect in")
+            put(screen, y + 1, 3, f"{first}; it {others}.", 0, width - 4)
         else:
             put(screen, y, 3, "Not used. Press Enter to make it a closed network (a suggestion is filled in).", Colors.warn, width - 4)
         if self.floppy:
@@ -731,12 +741,16 @@ class Console:
         lines += [(f"  {name:<7} {value}", 0) for name, value in sorted(lldp.items())] or [
             ("  none seen (virtual switches often drop LLDP frames)", Colors.dim)
         ]
+        lines += [("", 0), ("PORT FORWARDS FROM ETH0", curses.A_BOLD)]
+        lines += [(f"  {self._forward_line(item)}", 0 if item.enabled else Colors.dim) for item in self.settings.forwards] or [
+            ("  none (nothing from the eth0 side gets in)", Colors.dim)
+        ]
         lines += [("", 0), ("UPLINK", curses.A_BOLD)]
         lines += [(f"  default route {gateway or 'none'}   upstream DNS {', '.join(live.upstream_dns()) or 'none'}", 0)]
         lines += [("", 0), ("THIS APPLIANCE", curses.A_BOLD)]
         lines += [(f"  {PRODUCT} {VERSION}, a meNOW! product (menow.page). Diskless: settings live in memory", 0)]
         lines += [("  and are lost at power-off.", 0)]
-        lines += [("  Closed networks: DHCP and DNS from the appliance, outbound NAT through eth0, no inbound.", 0)]
+        lines += [("  Closed networks: DHCP and DNS from the appliance, outbound NAT through eth0; inbound only through port forwards (screen 5).", 0)]
         if self.floppy:
             lines += [("  Floppy configuration: " + self.floppy.replace("\n", "  "), Colors.warn)]
         start = min(self.row["Info"], max(0, len(lines) - (bottom - top)))
@@ -750,7 +764,7 @@ class Console:
         if key == curses.KEY_RESIZE:
             self.screen.erase()
             return
-        if isinstance(key, str) and key in "1234" and key:
+        if isinstance(key, str) and key in "12345" and key:
             self.view = int(key) - 1
             return
         if key == "\t":
@@ -780,6 +794,8 @@ class Console:
             self.handle_ping(key, lower)
         elif view == "Trace":
             self.handle_trace(key, lower)
+        elif view == "Forwards":
+            self.handle_forwards(key, lower)
 
     def selected_adapter(self) -> str | None:
         with self.snapshot.lock:
@@ -1106,6 +1122,136 @@ class Console:
             holder["job"].start()
             self.traces.append(holder["job"])
             self.row["Trace"] = len(self.traces) - 1
+
+
+    # ----- port forwards ----------------------------------------------
+
+    def _forward_net(self, forward: live.PortForward) -> str | None:
+        try:
+            home = live.relay_home(self.settings, live.ipaddress.IPv4Address(forward.target.strip()))
+        except ValueError:
+            return None
+        return home.adapter if home else None
+
+    def _forward_line(self, forward: live.PortForward) -> str:
+        proto = live.FORWARD_PROTOCOL_LABELS.get(forward.protocol, forward.protocol)
+        allowed = forward.allowed_from.strip() or "anyone"
+        state = "" if forward.enabled else "  (off)"
+        return f"{forward.name or '-':<16} eth0 {proto} {forward.port} -> {forward.target}:{forward.target_port}  from {allowed}{state}"
+
+    def draw_forwards(self, top: int, bottom: int, addresses: dict) -> None:
+        screen = self.screen
+        width = screen.getmaxyx()[1]
+        uplink = ", ".join(item.split("/")[0] for item in addresses.get(live.UPLINK, [])) or "eth0"
+        if not self.settings.forwards:
+            put(screen, top + 1, 2, "No port forwards. Nothing on the eth0 side can connect into the lab.", 0)
+            put(screen, top + 2, 2, "Press N to open one, for example RDP to a lab server:", 0)
+            put(screen, top + 3, 4, f"{uplink}:3389  ->  172.20.10.10:3389   (optionally only from your admin PC)", Colors.key)
+            return
+        header = cols([("NAME", 16), ("PROTOCOL", 11), ("ETH0 PORT", 10), ("TARGET", 22), ("NETWORK", 8), ("FROM", 30), ("STATE", 8)])
+        put(screen, top, 1, header, curses.A_BOLD)
+        self.row["Forwards"] = min(self.row["Forwards"], len(self.settings.forwards) - 1)
+        present = set(self.present())
+        y = top + 1
+        for index, item in enumerate(self.settings.forwards):
+            net = self._forward_net(item) or "?"
+            if not item.enabled:
+                state = "off"
+            elif net not in present:
+                state = "waiting"
+            else:
+                state = "active"
+            line = cols([
+                (item.name or "-", 16), (live.FORWARD_PROTOCOL_LABELS.get(item.protocol, item.protocol), 11),
+                (str(item.port), 10), (f"{item.target}:{item.target_port}", 22), (net, 8),
+                (item.allowed_from.strip() or "anyone", 30), (state, 8),
+            ])
+            selected = index == self.row["Forwards"]
+            put(screen, y, 1, line.ljust(width - 2), Colors.select if selected else (0 if item.enabled else Colors.dim))
+            y += 1
+            if y >= bottom - 3:
+                break
+        put(screen, bottom - 2, 1, f"Connect to {uplink}:<eth0 port> from the eth0 side. Restrict 'From' to your admin PC where you can.",
+            Colors.dim, width - 2)
+
+    def handle_forwards(self, key: Any, lower: Any) -> None:
+        items = self.settings.forwards
+        index = min(self.row["Forwards"], len(items) - 1) if items else -1
+        if lower == "n":
+            self.edit_forward(None)
+        elif key in ("\n", "\r", curses.KEY_ENTER) and index >= 0:
+            self.edit_forward(index)
+        elif lower == " " and index >= 0:
+            previous = [live.PortForward(**vars(item)) for item in items]
+            items[index].enabled = not items[index].enabled
+            if not self.apply():
+                self.settings.forwards = previous
+        elif key in (curses.KEY_DC, curses.KEY_BACKSPACE, "\x7f") and index >= 0:
+            if confirm(self.screen, "Remove forward", f"Remove port forward {items[index].label()}?"):
+                previous = list(items)
+                del items[index]
+                if not self.apply():
+                    self.settings.forwards = previous
+
+    def edit_forward(self, index: int | None) -> None:
+        existing = self.settings.forwards[index] if index is not None else None
+        forward = existing or live.PortForward()
+        if existing is None:
+            used = {item.port for item in self.settings.forwards}
+            while forward.port in used and forward.port < 65535:
+                forward.port += 1
+        values = {
+            "name": forward.name or ("RDP" if existing is None else ""),
+            "protocol": forward.protocol,
+            "port": str(forward.port),
+            "target": forward.target,
+            "target_port": str(forward.target_port),
+            "allowed_from": forward.allowed_from,
+            "enabled": forward.enabled,
+        }
+        fields = [
+            Field("name", "Name", hint="A label, for example RDP to DC01"),
+            Field("protocol", "Protocol", "choice", [(key, live.FORWARD_PROTOCOL_LABELS[key]) for key in live.FORWARD_PROTOCOLS],
+                  hint="RDP needs TCP; TCP and UDP makes it a little faster"),
+            Field("port", "eth0 port", hint="The port you connect to on the appliance's eth0 address (RDP 3389)"),
+            Field("target", "Lab machine", hint="Its address in a closed network, for example 172.20.10.10"),
+            Field("target_port", "Lab machine port", hint="The port on the lab machine (RDP 3389)"),
+            Field("allowed_from", "Only from", hint="Optional: your admin PC or network, e.g. 192.168.1.20 or 192.168.1.0/24"),
+            Field("enabled", "Active", "bool"),
+            Field("save", "Save and apply", "button"),
+            Field("cancel", "Cancel", "button"),
+        ]
+        previous = [live.PortForward(**vars(item)) for item in self.settings.forwards]
+
+        def submit(v: dict, button: str) -> str | None:
+            if button == "cancel":
+                return None
+            try:
+                port, target_port = int(v["port"]), int(v["target_port"] or v["port"])
+            except ValueError:
+                return "Ports must be numbers, for example 3389"
+            candidate = live.PortForward(
+                name=v["name"].strip(), protocol=v["protocol"], port=port, target=v["target"].strip(),
+                target_port=target_port, allowed_from=v["allowed_from"].strip(), enabled=bool(v["enabled"]),
+            )
+            try:
+                live.validate_forward(candidate, self.settings)
+            except live.LiveConfigError as exc:
+                return str(exc)
+            if index is None:
+                self.settings.forwards.append(candidate)
+            else:
+                self.settings.forwards[index] = candidate
+            if not self.apply():
+                self.settings.forwards = previous
+                return self.message.replace("Not applied: ", "")
+            if index is None:
+                self.row["Forwards"] = len(self.settings.forwards) - 1
+            return None
+
+        title = "New port forward" if existing is None else f"Port forward {existing.label()}"
+        Form(self.screen, title, fields, values, note="From the eth0 side into one lab machine. Off unless you add one.",
+             on_submit=submit).run()
 
     # ----- system ------------------------------------------------------
 

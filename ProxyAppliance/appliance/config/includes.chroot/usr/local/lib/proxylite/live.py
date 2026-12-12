@@ -113,6 +113,39 @@ def _split(value: str) -> list[str]:
     return [item for item in re.split(r"[\s,;]+", (value or "").strip()) if item]
 
 
+FORWARD_PROTOCOLS = ("tcp", "udp", "tcp+udp")
+FORWARD_PROTOCOL_LABELS = {"tcp": "TCP", "udp": "UDP", "tcp+udp": "TCP and UDP"}
+MAX_FORWARDS = 32
+
+
+@dataclass
+class PortForward:
+    """A pinhole from the eth0 side to one machine in a closed network."""
+
+    name: str = ""
+    protocol: str = "tcp"
+    port: int = 3389  # port on the appliance's eth0 address
+    target: str = ""  # machine in a closed network
+    target_port: int = 3389
+    allowed_from: str = ""  # optional CIDRs on the eth0 side; empty = anyone
+    enabled: bool = True
+
+    def protocols(self) -> tuple[str, ...]:
+        return ("tcp", "udp") if self.protocol == "tcp+udp" else (self.protocol,)
+
+    def sources(self) -> tuple[ipaddress.IPv4Network, ...]:
+        result = []
+        for item in _split(self.allowed_from):
+            try:
+                result.append(ipaddress.IPv4Network(item, strict=False))
+            except ValueError as exc:
+                raise LiveConfigError(f"Forward {self.label()}: {item!r} is not an address or network") from exc
+        return tuple(result)
+
+    def label(self) -> str:
+        return self.name or f"{self.port}->{self.target}:{self.target_port}"
+
+
 @dataclass
 class LiveSettings:
     hostname: str = "proxy-menow"
@@ -120,6 +153,7 @@ class LiveSettings:
     closed: list[ClosedNetwork] = field(default_factory=list)
     closed_can_talk: bool = False
     lldp_on_uplink: bool = True
+    forwards: list[PortForward] = field(default_factory=list)
 
     def closed_for(self, adapter: str) -> ClosedNetwork | None:
         return next((item for item in self.closed if item.adapter == adapter), None)
@@ -145,6 +179,7 @@ class LiveSettings:
             closed=closed,
             closed_can_talk=bool(data.get("closed_can_talk", False)),
             lldp_on_uplink=bool(data.get("lldp_on_uplink", True)),
+            forwards=[PortForward(**item) for item in data.get("forwards", [])],
         )
 
 
@@ -303,7 +338,63 @@ def validate(settings: LiveSettings, present: Iterable[str] = (), uplink_network
                     raise LiveConfigError(
                         f"{network.adapter}: DHCP server {server} must be inside another closed network"
                     )
+    if len(settings.forwards) > MAX_FORWARDS:
+        raise LiveConfigError(f"At most {MAX_FORWARDS} port forwards")
+    listening: dict[tuple[str, int], str] = {}
+    for forward in settings.forwards:
+        validate_forward(forward, settings)
+        if not forward.enabled:
+            continue
+        for proto in forward.protocols():
+            key = (proto, int(forward.port))
+            if key in listening:
+                raise LiveConfigError(
+                    f"eth0 {proto.upper()} port {forward.port} is used by both {listening[key]} and {forward.label()}"
+                )
+            listening[key] = forward.label()
+        home = relay_home(settings, ipaddress.IPv4Address(forward.target.strip()))
+        if present_set and home is not None and home.adapter not in present_set:
+            warnings.append(f"Forward {forward.label()} waits for {home.adapter} to be attached")
     return warnings
+
+
+def validate_forward(forward: PortForward, settings: "LiveSettings | None" = None) -> None:
+    label = forward.label()
+    if forward.protocol not in FORWARD_PROTOCOLS:
+        raise LiveConfigError(f"Forward {label}: protocol must be TCP, UDP or both")
+    for value, what in ((forward.port, "eth0 port"), (forward.target_port, "target port")):
+        try:
+            number = int(value)
+        except (TypeError, ValueError) as exc:
+            raise LiveConfigError(f"Forward {label}: {what} must be a number") from exc
+        if not 1 <= number <= 65535:
+            raise LiveConfigError(f"Forward {label}: {what} must be between 1 and 65535")
+    target = _ip(forward.target, f"Forward {label} target")
+    forward.sources()
+    if settings is not None:
+        home = relay_home(settings, target)
+        if home is None:
+            raise LiveConfigError(f"Forward {label}: {target} must be a machine inside a closed network")
+        if target == home.interface().ip:
+            raise LiveConfigError(f"Forward {label}: {target} is the appliance itself; use a lab machine's address")
+        if target in (home.network().network_address, home.network().broadcast_address):
+            raise LiveConfigError(f"Forward {label}: {target} is not a host address")
+
+
+def active_forwards(settings: "LiveSettings", present: Iterable[str] | None = None) -> list[tuple[PortForward, "ClosedNetwork"]]:
+    """Enabled forwards whose target's closed network is attached now."""
+    active = {item.adapter for item in active_closed(settings, present)}
+    result = []
+    for forward in settings.forwards:
+        if not forward.enabled:
+            continue
+        try:
+            home = relay_home(settings, ipaddress.IPv4Address(forward.target.strip()))
+        except ValueError:
+            continue
+        if home is not None and home.adapter in active:
+            result.append((forward, home))
+    return result
 
 
 def relay_home(settings: "LiveSettings", server: ipaddress.IPv4Address) -> "ClosedNetwork | None":
@@ -444,9 +535,25 @@ def forward_commands(settings: LiveSettings, present: Iterable[str] | None = Non
             ["iptables", "-A", "PROXYLITE-FWD", "-i", item.adapter, "-o", home.adapter, "-d", f"{server}/32",
              "-p", "udp", "--dport", "67", "-j", "ACCEPT"]
         )
+    nat: list[list[str]] = []
+    for forward, home in active_forwards(settings, present):
+        target = forward.target.strip()
+        sources = forward.sources() or (None,)
+        for proto in forward.protocols():
+            for source in sources:
+                match = ["-s", str(source)] if source is not None else []
+                # Pinhole: eth0:port -> lab machine:target_port, and let that flow through.
+                nat.append(
+                    ["iptables", "-t", "nat", "-A", "PROXYLITE-DNAT", "-i", UPLINK, *match, "-p", proto,
+                     "--dport", str(forward.port), "-j", "DNAT", "--to-destination", f"{target}:{forward.target_port}"]
+                )
+                extra.append(
+                    ["iptables", "-A", "PROXYLITE-FWD", "-i", UPLINK, "-o", home.adapter, *match, "-d", f"{target}/32",
+                     "-p", proto, "--dport", str(forward.target_port), "-m", "conntrack", "--ctstate", "DNAT", "-j", "ACCEPT"]
+                )
     final = ["iptables", "-A", "PROXYLITE-FWD", "-j", "DROP"]
     index = commands.index(final)
-    return commands[:index] + extra + commands[index:]
+    return commands[:index] + extra + commands[index:] + nat
 
 
 def dnsmasq_config(settings: LiveSettings, present: Iterable[str] | None = None) -> str | None:

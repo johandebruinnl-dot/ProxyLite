@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.2 - 2026-12-12
+
+- Port forwards ("pinholes") from the eth0 side into one lab machine, for
+  example RDP: eth0 port 3389 to 172.20.10.10:3389, TCP, UDP or both, an
+  optional "Only from" list (an admin PC or network), on/off per forward.
+  New console screen 5 Forwards; the Network and Info screens show them.
+  Nothing comes in unless a forward is added.
+
 ## 0.6.1 - 2026-12-12
 
 - DHCP per closed network is now a choice: this appliance, relay to a

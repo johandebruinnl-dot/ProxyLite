@@ -215,6 +215,76 @@ class ReachAndRelayTests(unittest.TestCase):
         self.assertEqual((network.relay, network.reach, network.dhcp_mode()), ("", "", "server"))
 
 
+class PortForwardTests(unittest.TestCase):
+    def lab(self, **forward):
+        settings = live.LiveSettings(closed=[closed("eth1", "172.20.10.1"), closed("eth2", "172.20.20.1")])
+        settings.forwards = [live.PortForward(name="RDP server", target="172.20.10.10", **forward)]
+        return settings
+
+    def rules(self, settings, present=None):
+        return [" ".join(item) for item in live.forward_commands(settings, present)]
+
+    def test_rdp_pinhole_dnat_and_forward(self):
+        rules = self.rules(self.lab())
+        dnat = "iptables -t nat -A PROXYLITE-DNAT -i eth0 -p tcp --dport 3389 -j DNAT --to-destination 172.20.10.10:3389"
+        allow = ("iptables -A PROXYLITE-FWD -i eth0 -o eth1 -d 172.20.10.10/32 -p tcp --dport 3389 "
+                 "-m conntrack --ctstate DNAT -j ACCEPT")
+        self.assertIn(dnat, rules)
+        self.assertIn(allow, rules)
+        self.assertLess(rules.index(allow), rules.index("iptables -A PROXYLITE-FWD -j DROP"))
+        self.assertFalse(any("-p udp --dport 3389" in item for item in rules))
+
+    def test_both_protocols_other_port_and_sources(self):
+        settings = self.lab(protocol="tcp+udp", port=13389, allowed_from="192.168.1.20 10.0.0.0/8")
+        rules = self.rules(settings)
+        self.assertEqual(sum("DNAT --to-destination 172.20.10.10:3389" in item for item in rules), 4)
+        self.assertIn("iptables -t nat -A PROXYLITE-DNAT -i eth0 -s 192.168.1.20/32 -p udp --dport 13389 "
+                      "-j DNAT --to-destination 172.20.10.10:3389", rules)
+        self.assertTrue(any("-s 10.0.0.0/8 -d 172.20.10.10/32 -p tcp --dport 3389" in item for item in rules))
+
+    def test_no_forwards_means_nothing_comes_in(self):
+        settings = self.lab()
+        settings.forwards[0].enabled = False
+        self.assertFalse(any("-j DNAT" in item or "-i eth0 -o" in item for item in self.rules(settings)))
+        settings.forwards = []
+        self.assertFalse(any("-j DNAT" in item for item in self.rules(settings)))
+
+    def test_forward_waits_for_its_network(self):
+        rules = self.rules(self.lab(), present=["eth0", "eth2"])
+        self.assertFalse(any("172.20.10.10" in item for item in rules))
+        warnings = live.validate(self.lab(), present=["eth0", "eth2"])
+        self.assertTrue(any("waits for eth1" in item for item in warnings))
+
+    def test_forward_validation(self):
+        cases = (
+            ({"target": "192.168.1.50"}, "inside a closed network"),
+            ({"target": "172.20.10.1"}, "the appliance itself"),
+            ({"port": 0}, "between 1 and 65535"),
+            ({"target_port": "rdp"}, "must be a number"),
+            ({"allowed_from": "office"}, "not an address"),
+            ({"protocol": "icmp"}, "TCP, UDP or both"),
+        )
+        for change, message in cases:
+            settings = self.lab()
+            for key, value in change.items():
+                setattr(settings.forwards[0], key, value)
+            with self.assertRaisesRegex(live.LiveConfigError, message, msg=str(change)):
+                live.validate(settings)
+
+    def test_two_forwards_cannot_share_an_eth0_port(self):
+        settings = self.lab()
+        settings.forwards.append(live.PortForward(name="second", target="172.20.20.30"))
+        with self.assertRaisesRegex(live.LiveConfigError, "port 3389 is used by both"):
+            live.validate(settings)
+        settings.forwards[1].port = 3390
+        live.validate(settings)
+
+    def test_forwards_round_trip_and_old_files(self):
+        settings = self.lab(protocol="tcp+udp")
+        self.assertEqual(live.LiveSettings.from_json(settings.to_json()), settings)
+        self.assertEqual(live.LiveSettings.from_json('{"closed": []}').forwards, [])
+
+
 class RenderTests(unittest.TestCase):
     def test_dnsmasq_serves_dhcp_and_dns_for_closed_networks(self):
         settings = live.LiveSettings(closed=[closed(), closed("eth2", "172.20.20.1", outbound="none")])
