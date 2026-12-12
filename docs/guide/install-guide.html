@@ -8,7 +8,7 @@
 @font-face { font-family: "DM Sans"; src: url("../../ProxyAppliance/brand/fonts/DMSans-latin-wght.woff2") format("woff2"); font-weight: 400 700; }
 :root { --navy: #111522; --panel: #1A2030; --line: #343C50; --ink: #172238; --muted: #526078; --orange: #E8730F; --soft: #FFF4E8; --paper: #F7F8FB; }
 @page { size: A4; margin: 18mm 17mm 20mm 17mm;
-  @bottom-left { content: "Proxy.meNOW! installation guide \00B7  0.6.0"; font: 8.5pt "DM Sans"; color: #7C879E; }
+  @bottom-left { content: "Proxy.meNOW! installation guide \00B7  0.6.1"; font: 8.5pt "DM Sans"; color: #7C879E; }
   @bottom-right { content: counter(page); font: 8.5pt "DM Sans"; color: #7C879E; } }
 @page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
 * { box-sizing: border-box; }
@@ -66,7 +66,7 @@ figcaption { color: var(--muted); font-size: 8.8pt; margin-top: 1.6mm; }
   <h1>Installation guide</h1>
   <div class="sub">Turn one small VM into the gateway between your Internet-facing network and the closed networks of your test lab. One ISO, no disk, set up on its own screen.</div>
   <div class="shot"><img src="../../marketing/2026-12-05/screens/01-network.png" alt=""></div>
-  <div class="meta"><b>Version 0.6.0</b> &middot; December 2026 &middot; a meNOW! product &middot; menow.page</div>
+  <div class="meta"><b>Version 0.6.1</b> &middot; December 2026 &middot; a meNOW! product &middot; menow.page</div>
 </div>
 
 <section style="break-before: auto">
@@ -108,7 +108,7 @@ figcaption { color: var(--muted); font-size: 8.8pt; margin-top: 1.6mm; }
 <h2><span class="num">2</span>What you need</h2>
 <table>
   <tr><th>Item</th><th>Details</th></tr>
-  <tr><td>ISO</td><td><code>proxy-menow-0.6.0-amd64.iso</code> (about 300 MB). Check its SHA-256 before use (below).</td></tr>
+  <tr><td>ISO</td><td><code>proxy-menow-0.6.1-amd64.iso</code> (about 300 MB). Check its SHA-256 before use (below).</td></tr>
   <tr><td>Hypervisor</td><td>Microsoft Hyper-V (Generation 2 recommended) or VMware Workstation 17. Other hypervisors that boot an ISO with UEFI or BIOS should work but are not covered here.</td></tr>
   <tr><td>VM size</td><td>1 virtual CPU, <b>1 GB of fixed memory</b> (less fails while the live image unpacks), no virtual disk.</td></tr>
   <tr><td>Adapter 1</td><td>Connected to the network with Internet access (an External switch, a bridged or NAT network). Becomes <code>eth0</code>.</td></tr>
@@ -116,7 +116,7 @@ figcaption { color: var(--muted); font-size: 8.8pt; margin-top: 1.6mm; }
 </table>
 <h3>Check the ISO</h3>
 <p>Compare the result with the value in <code>SHA256SUMS.txt</code> next to the ISO:</p>
-<pre><code>(Get-FileHash .\proxy-menow-0.6.0-amd64.iso -Algorithm SHA256).Hash</code></pre>
+<pre><code>(Get-FileHash .\proxy-menow-0.6.1-amd64.iso -Algorithm SHA256).Hash</code></pre>
 <div class="note"><b>Copy the ISO as a normal file.</b> It is attached to the VM's DVD drive; you do not need to make a USB stick bootable.</div>
 </section>
 
@@ -135,7 +135,7 @@ figcaption { color: var(--muted); font-size: 8.8pt; margin-top: 1.6mm; }
 </ol>
 <h3>With PowerShell (as Administrator on the host)</h3>
 <pre><code>$name = "Proxy.meNOW"
-$iso  = "D:\ISO\proxy-menow-0.6.0-amd64.iso"
+$iso  = "D:\ISO\proxy-menow-0.6.1-amd64.iso"
 New-VM -Name $name -Generation 2 -MemoryStartupBytes 1GB -NoVHD -SwitchName "External"
 Set-VMMemory -VMName $name -DynamicMemoryEnabled $false
 $dvd = Add-VMDvdDrive -VMName $name -Path $iso -Passthru
@@ -195,10 +195,25 @@ Add-VMNetworkAdapter -VMName "Proxy.meNOW" -SwitchName "Lab-A"</code></pre>
   <tr><td>Name</td><td>A label shown on the dashboard.</td></tr>
   <tr><td>Gateway</td><td>The appliance's own address on this network; lab machines use it as their default gateway and DNS server.</td></tr>
   <tr><td>Prefix length</td><td>Subnet size, 8 to 30 (24 = 255.255.255.0).</td></tr>
-  <tr><td>DHCP server</td><td>Hands out addresses from the first to the last address. Turn it off if the lab has its own DHCP server.</td></tr>
+  <tr><td>DHCP</td><td><b>This appliance</b> hands out addresses from the first to the last address. <b>Relay to a server</b> passes requests on to a DHCP server in another closed network (see below). <b>Off</b> when a DHCP server sits on this network itself.</td></tr>
   <tr><td>Outbound access</td><td><b>Internet only</b> (default): Internet yes, every private range (including the uplink LAN) blocked. <b>Internet and uplink LAN</b>: also reach the eth0 network. <b>None</b>: fully closed, no DNS either.</td></tr>
+  <tr><td>May reach</td><td>Other closed networks this one may open connections to, for example <code>eth1</code> or <code>eth1 eth3</code>, or <code>all</code>. Empty (default) keeps it separate.</td></tr>
 </table>
-<div class="note"><b>Separate by default.</b> Closed networks cannot reach each other. To let them, press <b>O</b> and tick <i>Closed nets reach each other</i>.</div>
+<div class="note"><b>Separate by default.</b> Closed networks cannot reach each other. Allow it per network with <i>May reach</i>, or for all of them at once with <b>O</b> &rarr; <i>Closed nets reach each other</i>.</div>
+
+<h3>Let one network reach another</h3>
+<p><i>May reach</i> works in one direction. If the Clients network (eth2) has <code>eth1</code> in <i>May reach</i>, a client can open connections to servers in eth1, for example RDP or file shares, and the answers come back. Servers in eth1 cannot open new connections into eth2 unless eth1 also lists <code>eth2</code>.</p>
+
+<h3>Use a DHCP server inside the lab (DHCP relay)</h3>
+<p>When a DHCP server inside the lab should hand out the addresses (for example a Windows DHCP server in a servers network), let Proxy.meNOW! relay the requests of the other closed networks to it.</p>
+<ol class="steps">
+  <li>On the server's own network (say eth1), set <b>DHCP</b> to <b>Off</b>, so the appliance does not compete with your server.</li>
+  <li>Give the server a fixed address in that network, for example <code>172.20.10.10</code>, with the appliance (<code>172.20.10.1</code>) as its default gateway.</li>
+  <li>On the server, create a scope for every network it serves through the relay, for example 172.20.20.100&ndash;.199 with router <code>172.20.20.1</code>. Set the DNS server the clients should use.</li>
+  <li>On the clients' network (say eth2), set <b>DHCP</b> to <b>Relay to a server</b> and enter the server's address. Up to two servers are allowed, separated by a space.</li>
+  <li>Usually also put <code>eth1</code> in eth2's <i>May reach</i>, so clients can use the server's DNS, sign-in and other services.</li>
+</ol>
+<div class="note"><b>Good to know.</b> The DHCP server must sit inside another closed network; a server on the eth0 side is refused. Lease renewals to the server are allowed even without <i>May reach</i>. Your lab switches can still relay DHCP themselves; this is an extra option, off unless you choose it.</div>
 </section>
 
 <section>
@@ -215,7 +230,7 @@ Add-VMNetworkAdapter -VMName "Proxy.meNOW" -SwitchName "Lab-A"</code></pre>
   <tr><th>From</th><th>To</th><th>Allowed?</th></tr>
   <tr><td>Closed network</td><td>Internet</td><td>Yes, unless the network is set to None</td></tr>
   <tr><td>Closed network</td><td>Uplink LAN and other private ranges</td><td>Only with <i>Internet and uplink LAN</i></td></tr>
-  <tr><td>Closed network</td><td>Another closed network</td><td>Only when <i>Closed nets reach each other</i> is on</td></tr>
+  <tr><td>Closed network</td><td>Another closed network</td><td>Only when listed in its <i>May reach</i>, or when <i>Closed nets reach each other</i> is on</td></tr>
   <tr><td>Uplink side</td><td>Any closed network or the appliance</td><td>Never (only ping replies from the appliance)</td></tr>
 </table>
 <p class="small">The appliance answers ping on all of its own addresses. A machine on eth1 that pings eth2's gateway address gets a reply from the appliance itself; that is not a path into the other network.</p>
@@ -266,10 +281,10 @@ Add-VMNetworkAdapter -VMName "Proxy.meNOW" -SwitchName "Lab-A"</code></pre>
 <h2><span class="num">11</span>Reference</h2>
 <table>
   <tr><th>Item</th><th>Value</th></tr>
-  <tr><td>Version</td><td>0.6.0 (Debian 12 live system, Linux 6.1)</td></tr>
+  <tr><td>Version</td><td>0.6.1 (Debian 12 live system, Linux 6.1)</td></tr>
   <tr><td>Uplink</td><td>eth0, DHCP by default</td></tr>
   <tr><td>Closed network suggestion</td><td>eth<i>n</i> &rarr; 172.20.<i>n</i>0.1/24, DHCP .100&ndash;.199, Internet only</td></tr>
-  <tr><td>Services on closed networks</td><td>DHCP (UDP 67), DNS forwarding (UDP/TCP 53), ping</td></tr>
+  <tr><td>Services on closed networks</td><td>DHCP server or relay (UDP 67), DNS forwarding (UDP/TCP 53), ping</td></tr>
   <tr><td>Services on eth0</td><td>None; only replies, ping and the DHCP client</td></tr>
   <tr><td>LLDP</td><td>Announced every 10 seconds on all adapters (eth0 optional)</td></tr>
   <tr><td>Remote management</td><td>None; everything is done on the VM console</td></tr>

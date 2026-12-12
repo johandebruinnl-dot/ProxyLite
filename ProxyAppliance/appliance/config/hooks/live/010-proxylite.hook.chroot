@@ -8,6 +8,9 @@ systemctl enable proxylite-console.service
 systemctl enable lldpd.service
 systemctl disable networking.service 2>/dev/null || true
 systemctl mask getty@.service serial-getty@.service
+# live-boot writes "allow-hotplug eth0 / inet dhcp"; ifupdown would then run a
+# second DHCP client (dhclient) on eth0 next to systemd-networkd.
+systemctl mask ifup@.service networking.service
 ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
 passwd -l root
 update-alternatives --set iptables /usr/sbin/iptables-legacy

@@ -9,8 +9,11 @@
 - "May reach" per closed network: the other closed networks it may open
   connections to (eth1 eth3, or all). One direction only; replies come back.
   The global "Closed nets reach each other" option stays.
-- eth0 asks for DHCP with one stable identity (its MAC), so an upstream DHCP
-  server no longer keeps a stale second lease for the appliance.
+- eth0 has one DHCP client again: the image also started Debian's dhclient
+  on eth0 next to systemd-networkd (live-boot's allow-hotplug entry, also in
+  0.5.0), which gave upstream DHCP servers a second lease. ifupdown's per
+  interface units are now masked, and networkd uses the MAC as its client
+  identity.
 - The DHCP column shows "static" for a fixed eth0.
 - Tested in VMware: a client in one closed network got its address from a
   DHCP server in another through the relay; reach allowed client to server

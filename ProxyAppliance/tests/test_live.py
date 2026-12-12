@@ -394,6 +394,7 @@ class BootTests(unittest.TestCase):
         hook = (ROOT / "appliance" / "config" / "hooks" / "live" / "010-proxylite.hook.chroot").read_text(encoding="utf-8")
         self.assertIn("systemctl enable proxylite-console.service", hook)
         self.assertIn("systemctl enable lldpd.service", hook)
+        self.assertIn("systemctl mask ifup@.service", hook, "no second DHCP client on eth0")
         packages = (ROOT / "appliance" / "config" / "package-lists" / "proxylite.list.chroot").read_text(encoding="utf-8").split()
         for package in ("lldpd", "iputils-ping", "traceroute", "dnsmasq-base", "python3"):
             self.assertIn(package, packages)
