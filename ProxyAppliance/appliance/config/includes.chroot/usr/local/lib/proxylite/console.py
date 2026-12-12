@@ -161,6 +161,13 @@ class Form:
         box_h = min(height - 2, len(fields) + 8)
         top = max(0, (height - box_h) // 2)
         left = max(0, (width - box_w) // 2)
+        previous = getattr(self, "_box", None)
+        if previous and previous != (top, left, box_h, box_w):
+            # The form shrank or moved (fields hidden): blank the old outline.
+            old_top, old_left, old_h, old_w = previous
+            for row in range(old_top, old_top + old_h):
+                put(self.screen, row, old_left, " " * old_w)
+        self._box = (top, left, box_h, box_w)
         win = self.screen.derwin(box_h, box_w, top, left)
         win.erase()
         win.box()
