@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import live  # noqa: E402
 import pinger  # noqa: E402
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 PRODUCT = "Proxy.meNOW!"
 
 # meNOW! palette for the Linux console (navy canvas, orange accents).
@@ -574,7 +574,7 @@ class Console:
             new = self.seen_at_start is not None and state.name not in self.seen_at_start and not closed
             if state.name == live.UPLINK:
                 role = f"Internet ({self.settings.uplink.mode.upper() if self.settings.uplink.mode == 'dhcp' else 'static'})"
-                dhcp = "client"
+                dhcp = "client" if self.settings.uplink.mode == "dhcp" else "static"
             elif closed:
                 role = closed.label or "Closed network"
                 mode = closed.dhcp_mode()

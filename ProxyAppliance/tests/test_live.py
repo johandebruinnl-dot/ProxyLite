@@ -229,6 +229,7 @@ class RenderTests(unittest.TestCase):
 
     def test_uplink_dhcp_and_static(self):
         self.assertIn("DHCP=ipv4", live.uplink_networkd(live.LiveSettings()))
+        self.assertIn("ClientIdentifier=mac", live.uplink_networkd(live.LiveSettings()))
         static = live.LiveSettings(uplink=live.UplinkSettings("static", "192.168.1.20/24", "192.168.1.1", "1.1.1.1 8.8.8.8"))
         text = live.uplink_networkd(static)
         for line in ("Address=192.168.1.20/24", "Gateway=192.168.1.1", "DNS=1.1.1.1", "DNS=8.8.8.8"):

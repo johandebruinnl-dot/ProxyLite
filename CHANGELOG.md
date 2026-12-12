@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.1 - 2026-12-12
+
+- DHCP per closed network is now a choice: this appliance, relay to a
+  server, or off. Relay passes requests on to up to two DHCP servers inside
+  other closed networks (for example a Windows DHCP server in the servers
+  lab); their replies and the clients' renewals are let through.
+- "May reach" per closed network: the other closed networks it may open
+  connections to (eth1 eth3, or all). One direction only; replies come back.
+  The global "Closed nets reach each other" option stays.
+- eth0 asks for DHCP with one stable identity (its MAC), so an upstream DHCP
+  server no longer keeps a stale second lease for the appliance.
+- The DHCP column shows "static" for a fixed eth0.
+- Tested in VMware: a client in one closed network got its address from a
+  DHCP server in another through the relay; reach allowed client to server
+  and kept server to client closed.
+
 ## 0.6.0 - 2026-12-05
 
 - Renamed to **Proxy.meNOW!**, a meNOW! product: console, boot screen,

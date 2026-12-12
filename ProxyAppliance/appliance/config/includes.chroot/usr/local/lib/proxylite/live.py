@@ -483,7 +483,9 @@ def dnsmasq_config(settings: LiveSettings, present: Iterable[str] | None = None)
 def uplink_networkd(settings: LiveSettings) -> str:
     lines = ["[Match]", f"Name={UPLINK}", "", "[Network]", "IPv6AcceptRA=no", "LinkLocalAddressing=no"]
     if settings.uplink.mode == "dhcp":
-        lines.extend(["DHCP=ipv4", "", "[DHCPv4]", "UseDNS=true", "UseHostname=false"])
+        # ClientIdentifier=mac: one stable identity, so the upstream DHCP server
+        # does not see two clients (and keep a stale lease) during boot.
+        lines.extend(["DHCP=ipv4", "", "[DHCPv4]", "ClientIdentifier=mac", "UseDNS=true", "UseHostname=false"])
     else:
         lines.append(f"Address={settings.uplink.address.strip()}")
         if settings.uplink.gateway.strip():
