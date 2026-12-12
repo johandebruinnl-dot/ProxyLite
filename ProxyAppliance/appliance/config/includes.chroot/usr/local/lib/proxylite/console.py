@@ -430,6 +430,7 @@ class Console:
         self.screen.timeout(250)
         self.watcher.start()
         time.sleep(0.3)
+        live.ensure_resolver()
         if self.floppy:
             self.say("Running the floppy configuration. Setting up an adapter here replaces it.", Colors.warn)
         else:
@@ -555,6 +556,9 @@ class Console:
         put(screen, height - 1, 1, self.help_text(), Colors.key, width - 2)
         screen.noutrefresh()
         curses.doupdate()
+        if getattr(self, "repaint_palette", False):
+            self.repaint_palette = False
+            brand_palette()
 
     def help_text(self) -> str:
         common = "1-4/Tab view  S shell  X power"
@@ -1115,7 +1119,7 @@ class Console:
             print(f"Cannot start a shell: {exc}")
             time.sleep(2)
         curses.reset_prog_mode()
-        brand_palette()
+        self.repaint_palette = True  # curses resets the palette on its first redraw
         self.screen.clear()
         curses.curs_set(0)
 

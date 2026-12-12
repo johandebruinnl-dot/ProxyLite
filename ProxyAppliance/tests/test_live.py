@@ -296,6 +296,18 @@ class ApplyTests(unittest.TestCase):
         self.assertFalse(any(item.startswith("networkctl") for item in joined))
         self.assertTrue(any("-s 172.20.10.0/24 -d 0.0.0.0/0 -j ACCEPT" in item for item in joined))
 
+    def test_resolver_link_replaces_an_empty_resolv_conf(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "etc").mkdir()
+            (root / "etc" / "resolv.conf").write_text("", encoding="ascii")
+            live.ensure_resolver(root)
+            path = root / "etc" / "resolv.conf"
+            if not path.is_symlink():
+                self.skipTest("this system cannot create symlinks")
+            import os
+            self.assertEqual(os.readlink(path), live.STUB_RESOLV)
+
     def test_apply_refuses_invalid_settings_before_touching_anything(self):
         runner = Recorder()
         settings = live.LiveSettings(closed=[closed(gateway="172.20.10.0")])

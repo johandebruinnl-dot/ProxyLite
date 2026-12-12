@@ -622,6 +622,7 @@ def apply(
                 runner.run(["ip", "-4", "address", "flush", "dev", adapter], allow_failure=True)
             runner.run(["networkctl", "reconfigure", adapter], allow_failure=True)
 
+    ensure_resolver(root)
     if root == Path("/"):
         Path("/proc/sys/net/ipv4/ip_forward").write_text("1\n", encoding="ascii")
     # Keep forwarding closed while the chains are flushed and rebuilt.
@@ -655,6 +656,27 @@ def apply(
 
     save(settings, root / SETTINGS_PATH.relative_to("/"))
     return warnings
+
+
+STUB_RESOLV = "/run/systemd/resolve/stub-resolv.conf"
+
+
+def ensure_resolver(root: Path = Path("/")) -> None:
+    """Point /etc/resolv.conf at systemd-resolved.
+
+    live-boot leaves an empty /etc/resolv.conf at start, so the appliance's
+    own name lookups failed once no other DHCP client filled it in.
+    """
+    path = root / "etc" / "resolv.conf"
+    try:
+        if path.is_symlink() and os.readlink(path) == STUB_RESOLV:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_symlink() or path.exists():
+            path.unlink()
+        path.symlink_to(STUB_RESOLV)
+    except OSError:
+        pass
 
 
 def save(settings: LiveSettings, path: Path = SETTINGS_PATH) -> None:

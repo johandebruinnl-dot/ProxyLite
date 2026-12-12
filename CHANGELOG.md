@@ -15,6 +15,10 @@
   interface units are now masked, and networkd uses the MAC as its client
   identity.
 - The DHCP column shows "static" for a fixed eth0.
+- /etc/resolv.conf now points at the appliance's resolver. live-boot leaves it
+  empty; the removed dhclient used to fill it, so without this the
+  appliance's own name lookups failed.
+- The console keeps its colours after returning from the shell.
 - Tested in VMware: a client in one closed network got its address from a
   DHCP server in another through the relay; reach allowed client to server
   and kept server to client closed.
