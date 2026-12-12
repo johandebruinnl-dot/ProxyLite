@@ -213,6 +213,7 @@ Add-VMNetworkAdapter -VMName "Proxy.meNOW" -SwitchName "Lab-A"</code></pre>
   <li>On the clients' network (say eth2), set <b>DHCP</b> to <b>Relay to a server</b> and enter the server's address. Up to two servers are allowed, separated by a space.</li>
   <li>Usually also put <code>eth1</code> in eth2's <i>May reach</i>, so clients can use the server's DNS, sign-in and other services.</li>
 </ol>
+<figure><img src="../../marketing/2026-12-12/screens/06-relay-form.png" alt=""><figcaption>The Clients network relays DHCP to 172.20.10.10 in the Servers network and may reach it.</figcaption></figure>
 <div class="note"><b>Good to know.</b> The DHCP server must sit inside another closed network; a server on the eth0 side is refused. Lease renewals to the server are allowed even without <i>May reach</i>. Your lab switches can still relay DHCP themselves; this is an extra option, off unless you choose it.</div>
 </section>
 
