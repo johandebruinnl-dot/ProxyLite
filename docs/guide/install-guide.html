@@ -8,7 +8,7 @@
 @font-face { font-family: "DM Sans"; src: url("../../ProxyAppliance/brand/fonts/DMSans-latin-wght.woff2") format("woff2"); font-weight: 400 700; }
 :root { --navy: #111522; --panel: #1A2030; --line: #343C50; --ink: #172238; --muted: #526078; --orange: #E8730F; --soft: #FFF4E8; --paper: #F7F8FB; }
 @page { size: A4; margin: 18mm 17mm 20mm 17mm;
-  @bottom-left { content: "Proxy.meNOW! installation guide \00B7  0.6.1"; font: 8.5pt "DM Sans"; color: #7C879E; }
+  @bottom-left { content: "Proxy.meNOW! installation guide \00B7  0.6.2"; font: 8.5pt "DM Sans"; color: #7C879E; }
   @bottom-right { content: counter(page); font: 8.5pt "DM Sans"; color: #7C879E; } }
 @page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
 * { box-sizing: border-box; }
@@ -66,7 +66,7 @@ figcaption { color: var(--muted); font-size: 8.8pt; margin-top: 1.6mm; }
   <h1>Installation guide</h1>
   <div class="sub">Turn one small VM into the gateway between your Internet-facing network and the closed networks of your test lab. One ISO, no disk, set up on its own screen.</div>
   <div class="shot"><img src="../../marketing/2026-12-05/screens/01-network.png" alt=""></div>
-  <div class="meta"><b>Version 0.6.1</b> &middot; December 2026 &middot; a meNOW! product &middot; menow.page</div>
+  <div class="meta"><b>Version 0.6.2</b> &middot; December 2026 &middot; a meNOW! product &middot; menow.page</div>
 </div>
 
 <section style="break-before: auto">
@@ -80,6 +80,7 @@ figcaption { color: var(--muted); font-size: 8.8pt; margin-top: 1.6mm; }
   <li><span>6</span>Set up a closed network</li>
   <li><span>7</span>Connect your lab machines</li>
   <li><span>8</span>Ping, trace and sweep</li>
+  <li><span>8b</span>Port forwards (RDP into the lab)</li>
   <li><span>9</span>Info, options and power</li>
   <li><span>10</span>Troubleshooting</li>
   <li><span>11</span>Reference</li>
@@ -108,7 +109,7 @@ figcaption { color: var(--muted); font-size: 8.8pt; margin-top: 1.6mm; }
 <h2><span class="num">2</span>What you need</h2>
 <table>
   <tr><th>Item</th><th>Details</th></tr>
-  <tr><td>ISO</td><td><code>proxy-menow-0.6.1-amd64.iso</code> (about 300 MB). Check its SHA-256 before use (below).</td></tr>
+  <tr><td>ISO</td><td><code>proxy-menow-0.6.2-amd64.iso</code> (about 300 MB). Check its SHA-256 before use (below).</td></tr>
   <tr><td>Hypervisor</td><td>Microsoft Hyper-V (Generation 2 recommended) or VMware Workstation 17. Other hypervisors that boot an ISO with UEFI or BIOS should work but are not covered here.</td></tr>
   <tr><td>VM size</td><td>1 virtual CPU, <b>1 GB of fixed memory</b> (less fails while the live image unpacks), no virtual disk.</td></tr>
   <tr><td>Adapter 1</td><td>Connected to the network with Internet access (an External switch, a bridged or NAT network). Becomes <code>eth0</code>.</td></tr>
@@ -116,7 +117,7 @@ figcaption { color: var(--muted); font-size: 8.8pt; margin-top: 1.6mm; }
 </table>
 <h3>Check the ISO</h3>
 <p>Compare the result with the value in <code>SHA256SUMS.txt</code> next to the ISO:</p>
-<pre><code>(Get-FileHash .\proxy-menow-0.6.1-amd64.iso -Algorithm SHA256).Hash</code></pre>
+<pre><code>(Get-FileHash .\proxy-menow-0.6.2-amd64.iso -Algorithm SHA256).Hash</code></pre>
 <div class="note"><b>Copy the ISO as a normal file.</b> It is attached to the VM's DVD drive; you do not need to make a USB stick bootable.</div>
 </section>
 
@@ -135,7 +136,7 @@ figcaption { color: var(--muted); font-size: 8.8pt; margin-top: 1.6mm; }
 </ol>
 <h3>With PowerShell (as Administrator on the host)</h3>
 <pre><code>$name = "Proxy.meNOW"
-$iso  = "D:\ISO\proxy-menow-0.6.1-amd64.iso"
+$iso  = "D:\ISO\proxy-menow-0.6.2-amd64.iso"
 New-VM -Name $name -Generation 2 -MemoryStartupBytes 1GB -NoVHD -SwitchName "External"
 Set-VMMemory -VMName $name -DynamicMemoryEnabled $false
 $dvd = Add-VMDvdDrive -VMName $name -Path $iso -Passthru
@@ -170,7 +171,7 @@ Add-VMNetworkAdapter -VMName "Proxy.meNOW" -SwitchName "Lab-A"</code></pre>
 <figure><img src="../../marketing/2026-12-05/screens/01-network.png" alt=""><figcaption>Network screen: eth0 is the uplink, eth1 and eth2 are closed networks.</figcaption></figure>
 <table class="keys">
   <tr><th>Key</th><th>What it does</th></tr>
-  <tr><td>1 2 3 4</td><td>Network, Ping, Trace and Info screens (Tab cycles)</td></tr>
+  <tr><td>1 2 3 4 5</td><td>Network, Ping, Trace, Info and Forwards screens (Tab cycles)</td></tr>
   <tr><td>Up / Down</td><td>Select an adapter or a line</td></tr>
   <tr><td>Enter</td><td>Set up the selected adapter</td></tr>
   <tr><td>Del</td><td>Stop using the selected adapter as a closed network</td></tr>
@@ -232,7 +233,8 @@ Add-VMNetworkAdapter -VMName "Proxy.meNOW" -SwitchName "Lab-A"</code></pre>
   <tr><td>Closed network</td><td>Internet</td><td>Yes, unless the network is set to None</td></tr>
   <tr><td>Closed network</td><td>Uplink LAN and other private ranges</td><td>Only with <i>Internet and uplink LAN</i></td></tr>
   <tr><td>Closed network</td><td>Another closed network</td><td>Only when listed in its <i>May reach</i>, or when <i>Closed nets reach each other</i> is on</td></tr>
-  <tr><td>Uplink side</td><td>Any closed network or the appliance</td><td>Never (only ping replies from the appliance)</td></tr>
+  <tr><td>Uplink side</td><td>A lab machine</td><td>Only through a port forward you add (screen 5)</td></tr>
+  <tr><td>Uplink side</td><td>The appliance itself</td><td>Never (only ping replies)</td></tr>
 </table>
 <p class="small">The appliance answers ping on all of its own addresses. A machine on eth1 that pings eth2's gateway address gets a reply from the appliance itself; that is not a path into the other network.</p>
 </section>
@@ -246,6 +248,29 @@ Add-VMNetworkAdapter -VMName "Proxy.meNOW" -SwitchName "Lab-A"</code></pre>
 <h3>Traceroute and subnet sweep</h3>
 <p>On the <b>Trace</b> screen, <b>T</b> runs a traceroute and <b>W</b> sweeps a subnet: every address is pinged once and the ones that answer are listed with their response time. Enter runs the selected job again.</p>
 <figure><img src="../../marketing/2026-12-05/screens/04-trace-sweep.png" alt=""><figcaption>A subnet sweep lists every device that answered.</figcaption></figure>
+</section>
+
+<section>
+<h2><span class="num">8b</span>Port forwards (RDP into the lab)</h2>
+<p>By default nothing on the eth0 side can connect into the lab. A <b>port forward</b> opens one port on the appliance's eth0 address and passes it to one lab machine, for example Remote Desktop to a server. It is optional and off until you add one.</p>
+<ol class="steps">
+  <li>Press <b>5</b> for the Forwards screen and <b>N</b> for a new forward.</li>
+  <li><b>Protocol:</b> TCP is enough for RDP; <i>TCP and UDP</i> makes it a little smoother.</li>
+  <li><b>eth0 port:</b> the port you connect to on the appliance, 3389 for RDP. Use another port (for example 3390) for a second machine.</li>
+  <li><b>Lab machine</b> and <b>Lab machine port:</b> for example <code>172.20.10.10</code> and <code>3389</code>.</li>
+  <li><b>Only from</b> (recommended): your admin PC or network, for example <code>192.168.1.20</code> or <code>192.168.1.0/24</code>. Empty means anyone who can reach eth0.</li>
+  <li>Press <b>F10</b>. The forward is live at once.</li>
+</ol>
+<figure><img src="../../marketing/2026-12-12/screens/08-forwards.png" alt=""><figcaption>An RDP forward from eth0 port 3389 to 172.20.10.10, only from the admin PC 192.168.91.1.</figcaption></figure>
+<p>Then connect from your PC on the eth0 side to the appliance's eth0 address (shown at the top of the console), for example <code>mstsc /v:192.168.1.50:3389</code>, or <code>:3390</code> for the second machine.</p>
+<table>
+  <tr><th>Key on screen 5</th><th>What it does</th></tr>
+  <tr><td>N</td><td>New port forward</td></tr>
+  <tr><td>Enter</td><td>Edit the selected forward</td></tr>
+  <tr><td>Space</td><td>Switch the selected forward off or on</td></tr>
+  <tr><td>Del</td><td>Remove the selected forward</td></tr>
+</table>
+<div class="note"><b>Good to know.</b> The lab machine must allow RDP in its own firewall, and its default gateway must be the appliance, so the answers find their way back. A forward to a closed network that is not attached shows <i>waiting</i> and starts when the adapter appears. The eth0 address can change with DHCP; give eth0 a fixed address (or a DHCP reservation) when you use forwards.</div>
 </section>
 
 <section>
@@ -282,11 +307,11 @@ Add-VMNetworkAdapter -VMName "Proxy.meNOW" -SwitchName "Lab-A"</code></pre>
 <h2><span class="num">11</span>Reference</h2>
 <table>
   <tr><th>Item</th><th>Value</th></tr>
-  <tr><td>Version</td><td>0.6.1 (Debian 12 live system, Linux 6.1)</td></tr>
+  <tr><td>Version</td><td>0.6.2 (Debian 12 live system, Linux 6.1)</td></tr>
   <tr><td>Uplink</td><td>eth0, DHCP by default</td></tr>
   <tr><td>Closed network suggestion</td><td>eth<i>n</i> &rarr; 172.20.<i>n</i>0.1/24, DHCP .100&ndash;.199, Internet only</td></tr>
   <tr><td>Services on closed networks</td><td>DHCP server or relay (UDP 67), DNS forwarding (UDP/TCP 53), ping</td></tr>
-  <tr><td>Services on eth0</td><td>None; only replies, ping and the DHCP client</td></tr>
+  <tr><td>Services on eth0</td><td>None; only replies, ping, the DHCP client and the port forwards you add</td></tr>
   <tr><td>LLDP</td><td>Announced every 10 seconds on all adapters (eth0 optional)</td></tr>
   <tr><td>Remote management</td><td>None; everything is done on the VM console</td></tr>
   <tr><td>IP version</td><td>IPv4 only</td></tr>
