@@ -84,12 +84,33 @@ class ClosedNetwork:
     dhcp_start: str = ""
     dhcp_end: str = ""
     outbound: str = "internet"
+    # DHCP relay: address(es) of a DHCP server inside another closed network.
+    # When set, this network relays instead of handing out its own pool.
+    relay: str = ""
+    # Other closed networks this one may open connections to: "eth2 eth3" or "all".
+    reach: str = ""
 
     def interface(self) -> ipaddress.IPv4Interface:
         return ipaddress.IPv4Interface(f"{self.gateway}/{self.prefix}")
 
     def network(self) -> ipaddress.IPv4Network:
         return self.interface().network
+
+    def dhcp_mode(self) -> str:
+        """server (this appliance), relay (to another server) or off."""
+        if self.relay.strip():
+            return "relay"
+        return "server" if self.dhcp else "off"
+
+    def relay_servers(self) -> tuple[ipaddress.IPv4Address, ...]:
+        return tuple(_ip(item, f"{self.adapter} DHCP relay server") for item in _split(self.relay))
+
+    def reach_targets(self) -> tuple[str, ...]:
+        return tuple(item.lower() for item in _split(self.reach))
+
+
+def _split(value: str) -> list[str]:
+    return [item for item in re.split(r"[\s,;]+", (value or "").strip()) if item]
 
 
 @dataclass
@@ -220,7 +241,21 @@ def validate_closed(network: ClosedNetwork) -> None:
         raise LiveConfigError(f"{name}: gateway {gateway} is the subnet or broadcast address")
     if gateway.is_loopback or gateway.is_multicast or gateway.is_unspecified:
         raise LiveConfigError(f"{name}: gateway {gateway} is not a usable address")
-    if network.dhcp:
+    for target in network.reach_targets():
+        if target != "all" and (not ADAPTER_RE.fullmatch(target) or target == UPLINK):
+            raise LiveConfigError(f"{name}: 'May reach' takes closed adapters such as eth2, or all (not {target!r})")
+        if target == name:
+            raise LiveConfigError(f"{name}: 'May reach' cannot name the network itself")
+    if network.dhcp_mode() == "relay":
+        servers = network.relay_servers()
+        if len(servers) > 2:
+            raise LiveConfigError(f"{name}: relay to at most two DHCP servers")
+        for server in servers:
+            if server in iface.network:
+                raise LiveConfigError(
+                    f"{name}: {server} is on this network itself; set DHCP to Off and let it answer directly"
+                )
+    elif network.dhcp:
         start = _ip(network.dhcp_start, f"{name} DHCP start")
         end = _ip(network.dhcp_end, f"{name} DHCP end")
         if start not in iface.network or end not in iface.network or int(start) > int(end):
@@ -256,7 +291,53 @@ def validate(settings: LiveSettings, present: Iterable[str] = (), uplink_network
         seen.append((network.adapter, subnet))
         if present_set and network.adapter not in present_set:
             warnings.append(f"{network.adapter} is set up but not attached right now; it is skipped")
+    closed_names = {item.adapter for item in settings.closed}
+    for network in settings.closed:
+        for target in network.reach_targets():
+            if target != "all" and target not in closed_names:
+                warnings.append(f"{network.adapter} may reach {target}, but {target} is not a closed network yet")
+        if network.dhcp_mode() == "relay":
+            for server in network.relay_servers():
+                home = relay_home(settings, server)
+                if home is None:
+                    raise LiveConfigError(
+                        f"{network.adapter}: DHCP server {server} must be inside another closed network"
+                    )
     return warnings
+
+
+def relay_home(settings: "LiveSettings", server: ipaddress.IPv4Address) -> "ClosedNetwork | None":
+    """The closed network that holds a relay's DHCP server."""
+    return next((item for item in settings.closed if server in item.network()), None)
+
+
+def reach_pairs(settings: "LiveSettings", present: Iterable[str] | None = None) -> list[tuple[str, str]]:
+    """(from, to) adapter pairs allowed by the per-network 'May reach' lists."""
+    closed = active_closed(settings, present)
+    names = [item.adapter for item in closed]
+    pairs: list[tuple[str, str]] = []
+    for item in closed:
+        targets = item.reach_targets()
+        wanted = [name for name in names if name != item.adapter] if "all" in targets else list(targets)
+        for target in wanted:
+            if target in names and target != item.adapter and (item.adapter, target) not in pairs:
+                pairs.append((item.adapter, target))
+    return pairs
+
+
+def relay_routes(settings: "LiveSettings", present: Iterable[str] | None = None) -> list[tuple[ClosedNetwork, ClosedNetwork, ipaddress.IPv4Address]]:
+    """(relaying network, network holding the server, server) for active relays."""
+    closed = active_closed(settings, present)
+    active = {item.adapter for item in closed}
+    routes = []
+    for item in closed:
+        if item.dhcp_mode() != "relay":
+            continue
+        for server in item.relay_servers():
+            home = relay_home(settings, server)
+            if home is not None and home.adapter in active:
+                routes.append((item, home, server))
+    return routes
 
 
 # --------------------------------------------------------------------------
@@ -334,14 +415,38 @@ def input_commands(settings: LiveSettings, present: Iterable[str] | None = None)
         ["iptables", "-A", "PROXYLITE-IN", "-i", UPLINK, "-p", "udp", "--sport", "67", "--dport", "68", "-j", "ACCEPT"],
         ["iptables", "-A", "PROXYLITE-IN", "-i", UPLINK, "-j", "DROP"],
     ]
+    for _, home, server in relay_routes(settings, present):
+        # Replies from the DHCP server to the relay agent (our gateway address).
+        commands.append(
+            ["iptables", "-A", "PROXYLITE-IN", "-i", home.adapter, "-s", f"{server}/32", "-p", "udp", "--dport", "67", "-j", "ACCEPT"]
+        )
     for item in closed:
-        if item.dhcp:
+        if item.dhcp_mode() != "off":
             commands.append(["iptables", "-A", "PROXYLITE-IN", "-i", item.adapter, "-p", "udp", "--dport", "67", "-j", "ACCEPT"])
         if item.outbound != "none":
             for proto in ("udp", "tcp"):
                 commands.append(["iptables", "-A", "PROXYLITE-IN", "-i", item.adapter, "-p", proto, "--dport", "53", "-j", "ACCEPT"])
         commands.append(["iptables", "-A", "PROXYLITE-IN", "-i", item.adapter, "-j", "DROP"])
     return commands
+
+
+def forward_commands(settings: LiveSettings, present: Iterable[str] | None = None) -> list[list[str]]:
+    """The engine's forwarding rules plus per-network reach and relay renewals,
+    inserted before the chain's final DROP."""
+    commands = appliance.iptables_commands(build_appliance_config(settings, present))
+    extra: list[list[str]] = []
+    if not settings.closed_can_talk:
+        for source, target in reach_pairs(settings, present):
+            extra.append(["iptables", "-A", "PROXYLITE-FWD", "-i", source, "-o", target, "-j", "ACCEPT"])
+    for item, home, server in relay_routes(settings, present):
+        # Clients renew their lease directly with the server (unicast).
+        extra.append(
+            ["iptables", "-A", "PROXYLITE-FWD", "-i", item.adapter, "-o", home.adapter, "-d", f"{server}/32",
+             "-p", "udp", "--dport", "67", "-j", "ACCEPT"]
+        )
+    final = ["iptables", "-A", "PROXYLITE-FWD", "-j", "DROP"]
+    index = commands.index(final)
+    return commands[:index] + extra + commands[index:]
 
 
 def dnsmasq_config(settings: LiveSettings, present: Iterable[str] | None = None) -> str | None:
@@ -360,7 +465,11 @@ def dnsmasq_config(settings: LiveSettings, present: Iterable[str] | None = None)
         lines.append(f"interface={item.adapter}")
     for item in closed:
         tag = f"pool-{item.adapter}"
-        if item.dhcp:
+        if item.dhcp_mode() == "relay":
+            for server in item.relay_servers():
+                # dnsmasq relays requests arriving on this gateway address to the server.
+                lines.append(f"dhcp-relay={item.gateway},{server}")
+        elif item.dhcp:
             netmask = item.network().netmask
             lines.append(f"dhcp-range=set:{tag},{item.dhcp_start},{item.dhcp_end},{netmask},12h")
             lines.append(f"dhcp-option=tag:{tag},option:router,{item.gateway}")
@@ -469,7 +578,6 @@ def apply(
     """Apply settings to the running system.  Returns warnings."""
     runner = runner or Runner()
     warnings = validate(settings, present, uplink_network)
-    config = build_appliance_config(settings, present)
     closed = active_closed(settings, present)
 
     # Rewrite only what changed: networkd reconfigures a link whose file
@@ -516,7 +624,7 @@ def apply(
         Path("/proc/sys/net/ipv4/ip_forward").write_text("1\n", encoding="ascii")
     # Keep forwarding closed while the chains are flushed and rebuilt.
     runner.run(["iptables", "-P", "FORWARD", "DROP"], allow_failure=True)
-    _apply_iptables(appliance.iptables_commands(config), runner)
+    _apply_iptables(forward_commands(settings, present), runner)
     _apply_iptables(input_commands(settings, present), runner)
 
     conf = dnsmasq_config(settings, present)

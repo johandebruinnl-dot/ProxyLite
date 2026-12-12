@@ -577,7 +577,14 @@ class Console:
                 dhcp = "client"
             elif closed:
                 role = closed.label or "Closed network"
-                dhcp = f"on .{closed.dhcp_start.split('.')[-1]}-.{closed.dhcp_end.split('.')[-1]}" if closed.dhcp else "off"
+                mode = closed.dhcp_mode()
+                if mode == "relay":
+                    servers = closed.relay.replace(",", " ").split()
+                    dhcp = "relay" + (f" ({len(servers)})" if len(servers) > 1 else "")
+                elif mode == "server":
+                    dhcp = f"on .{closed.dhcp_start.split('.')[-1]}-.{closed.dhcp_end.split('.')[-1]}"
+                else:
+                    dhcp = "off"
             else:
                 role = "NEW - not set up" if new else "not set up"
                 dhcp = ""
@@ -610,7 +617,15 @@ class Console:
                 f"Closed network {closed.network()}  gateway {closed.gateway}  outbound: {live.OUTBOUND_LABELS[closed.outbound]}"
             )
             put(screen, y, 3, text, 0, width - 4)
-            others = "can reach other closed networks" if self.settings.closed_can_talk else "cannot reach other closed networks"
+            if self.settings.closed_can_talk or "all" in closed.reach_targets():
+                others = "can reach all other closed networks"
+            elif closed.reach_targets():
+                others = "may reach " + ", ".join(closed.reach_targets()) + " (other closed networks stay closed)"
+            else:
+                others = "cannot reach other closed networks"
+            if closed.dhcp_mode() == "relay":
+                relayed = ", ".join(closed.relay.replace(",", " ").split())
+                put(screen, y + 2, 3, f"DHCP requests are relayed to {relayed}.", 0, width - 4)
             put(screen, y + 1, 3, f"Nothing on eth0's side can connect in; it {others}.", 0, width - 4)
         else:
             put(screen, y, 3, "Not used. Press Enter to make it a closed network (a suggestion is filled in).", Colors.warn, width - 4)
@@ -834,10 +849,12 @@ class Console:
             "label": network.label,
             "gateway": network.gateway,
             "prefix": str(network.prefix),
-            "dhcp": network.dhcp,
+            "dhcp_mode": network.dhcp_mode(),
             "dhcp_start": network.dhcp_start,
             "dhcp_end": network.dhcp_end,
+            "relay": network.relay,
             "outbound": network.outbound,
+            "reach": network.reach,
         }
         auto_pool = {"value": (network.dhcp_start, network.dhcp_end)}
 
@@ -851,16 +868,22 @@ class Console:
                     v["dhcp_start"], v["dhcp_end"] = suggestion
                     auto_pool["value"] = suggestion
 
-        dhcp_on = lambda v: bool(v["dhcp"])  # noqa: E731
+        dhcp_on = lambda v: v["dhcp_mode"] == "server"  # noqa: E731
+        relay_on = lambda v: v["dhcp_mode"] == "relay"  # noqa: E731
         fields = [
             Field("label", "Name", hint="A short name for this network, shown on the dashboard"),
             Field("gateway", "Gateway (this appliance)", hint="Machines on this network use this address as their gateway"),
             Field("prefix", "Prefix length", hint="24 means 255.255.255.0"),
-            Field("dhcp", "DHCP server", "bool", hint="Turn off if this network has its own DHCP server"),
+            Field("dhcp_mode", "DHCP", "choice",
+                  [("server", "This appliance"), ("relay", "Relay to a server"), ("off", "Off")],
+                  hint="Relay: a DHCP server in another closed network hands out the addresses"),
             Field("dhcp_start", "  First address", visible=dhcp_on),
             Field("dhcp_end", "  Last address", visible=dhcp_on),
+            Field("relay", "  DHCP server", visible=relay_on,
+                  hint="Its address in another closed network, e.g. 172.20.10.10 (two allowed)"),
             Field("outbound", "Outbound access", "choice", [(key, live.OUTBOUND_LABELS[key]) for key in live.OUTBOUND_CHOICES],
                   hint="Internet only blocks all private ranges, so production stays out of reach"),
+            Field("reach", "May reach", hint="Closed networks it may connect to, e.g. eth1 eth3, or all; empty = none"),
             Field("save", "Save and apply", "button"),
             Field("cancel", "Cancel", "button"),
         ]
@@ -873,9 +896,13 @@ class Console:
                 prefix = int(v["prefix"])
             except ValueError:
                 return "Prefix must be a number such as 24"
+            mode = v["dhcp_mode"]
+            if mode == "relay" and not v["relay"].strip():
+                return "Enter the DHCP server's address to relay to"
             candidate = live.ClosedNetwork(
-                adapter=name, label=v["label"], gateway=v["gateway"], prefix=prefix, dhcp=bool(v["dhcp"]),
+                adapter=name, label=v["label"], gateway=v["gateway"], prefix=prefix, dhcp=mode == "server",
                 dhcp_start=v["dhcp_start"], dhcp_end=v["dhcp_end"], outbound=v["outbound"],
+                relay=v["relay"].strip() if mode == "relay" else "", reach=v["reach"].strip(),
             )
             try:
                 live.validate_closed(candidate)

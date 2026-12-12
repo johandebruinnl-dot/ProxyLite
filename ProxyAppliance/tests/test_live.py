@@ -134,6 +134,87 @@ class FirewallTests(unittest.TestCase):
         self.assertIn("Address=172.20.120.1/24", files["22-eth12.network"])
 
 
+class ReachAndRelayTests(unittest.TestCase):
+    def lab(self):
+        servers = closed("eth1", "172.20.10.1", label="Servers")
+        clients = closed("eth2", "172.20.20.1", label="Clients", dhcp=False, relay="172.20.10.10")
+        devices = closed("eth3", "172.20.30.1", label="Devices")
+        return live.LiveSettings(closed=[servers, clients, devices])
+
+    def forward(self, settings, present=None):
+        return [" ".join(item) for item in live.forward_commands(settings, present)]
+
+    def test_relay_lines_and_no_own_pool(self):
+        conf = live.dnsmasq_config(self.lab())
+        self.assertIn("dhcp-relay=172.20.20.1,172.20.10.10", conf)
+        self.assertNotIn("pool-eth2,172.20.20", conf)
+        self.assertIn("dhcp-range=set:pool-eth1,172.20.10.100,172.20.10.199", conf)
+        self.assertEqual(self.lab().closed[1].dhcp_mode(), "relay")
+
+    def test_relay_firewall_lets_requests_replies_and_renewals_through(self):
+        settings = self.lab()
+        inbound = [" ".join(item) for item in live.input_commands(settings)]
+        reply = "iptables -A PROXYLITE-IN -i eth1 -s 172.20.10.10/32 -p udp --dport 67 -j ACCEPT"
+        self.assertIn(reply, inbound)
+        self.assertLess(inbound.index(reply), inbound.index("iptables -A PROXYLITE-IN -i eth1 -j DROP"))
+        self.assertIn("iptables -A PROXYLITE-IN -i eth2 -p udp --dport 67 -j ACCEPT", inbound)
+        rules = self.forward(settings)
+        renew = "iptables -A PROXYLITE-FWD -i eth2 -o eth1 -d 172.20.10.10/32 -p udp --dport 67 -j ACCEPT"
+        self.assertIn(renew, rules)
+        self.assertLess(rules.index(renew), rules.index("iptables -A PROXYLITE-FWD -j DROP"))
+        self.assertFalse(any("-i eth2 -o eth1 -j ACCEPT" in item for item in rules), "relay alone opens no routing")
+
+    def test_relay_server_must_be_in_another_closed_network(self):
+        settings = self.lab()
+        settings.closed[1].relay = "192.168.1.5"
+        with self.assertRaisesRegex(live.LiveConfigError, "inside another closed network"):
+            live.validate(settings)
+        settings.closed[1].relay = "172.20.20.50"
+        with self.assertRaisesRegex(live.LiveConfigError, "on this network itself"):
+            live.validate(settings)
+        settings.closed[1].relay = "172.20.10.10 172.20.10.11 172.20.10.12"
+        with self.assertRaisesRegex(live.LiveConfigError, "at most two"):
+            live.validate(settings)
+
+    def test_relay_to_two_servers(self):
+        settings = self.lab()
+        settings.closed[1].relay = "172.20.10.10, 172.20.30.20"
+        conf = live.dnsmasq_config(settings)
+        self.assertIn("dhcp-relay=172.20.20.1,172.20.10.10", conf)
+        self.assertIn("dhcp-relay=172.20.20.1,172.20.30.20", conf)
+
+    def test_reach_opens_only_the_named_direction(self):
+        settings = self.lab()
+        settings.closed[1].reach = "eth1"
+        rules = self.forward(settings)
+        allow = "iptables -A PROXYLITE-FWD -i eth2 -o eth1 -j ACCEPT"
+        self.assertIn(allow, rules)
+        self.assertLess(rules.index(allow), rules.index("iptables -A PROXYLITE-FWD -j DROP"))
+        self.assertFalse(any("-i eth1 -o eth2 -j ACCEPT" in item for item in rules), "replies only, via conntrack")
+        self.assertFalse(any("-o eth3 -j ACCEPT" in item for item in rules))
+
+    def test_reach_all_and_absent_targets(self):
+        settings = self.lab()
+        settings.closed[2].reach = "all"
+        rules = self.forward(settings, present=["eth0", "eth1", "eth3"])
+        self.assertIn("iptables -A PROXYLITE-FWD -i eth3 -o eth1 -j ACCEPT", rules)
+        self.assertFalse(any("-o eth2" in item for item in rules), "absent eth2 is skipped")
+
+    def test_reach_validation(self):
+        settings = self.lab()
+        for bad, message in (("eth0", "closed adapters"), ("eth3", "itself"), ("servers", "closed adapters")):
+            settings.closed[2].reach = bad
+            with self.assertRaisesRegex(live.LiveConfigError, message):
+                live.validate(settings)
+        settings.closed[2].reach = "eth7"
+        self.assertTrue(any("eth7 is not a closed network" in item for item in live.validate(settings)))
+
+    def test_old_settings_files_still_load(self):
+        old = '{"hostname": "x", "closed": [{"adapter": "eth1", "gateway": "172.20.10.1"}]}'
+        network = live.LiveSettings.from_json(old).closed[0]
+        self.assertEqual((network.relay, network.reach, network.dhcp_mode()), ("", "", "server"))
+
+
 class RenderTests(unittest.TestCase):
     def test_dnsmasq_serves_dhcp_and_dns_for_closed_networks(self):
         settings = live.LiveSettings(closed=[closed(), closed("eth2", "172.20.20.1", outbound="none")])
