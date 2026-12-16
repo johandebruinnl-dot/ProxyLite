@@ -285,6 +285,97 @@ class PortForwardTests(unittest.TestCase):
         self.assertEqual(live.LiveSettings.from_json('{"closed": []}').forwards, [])
 
 
+class RouteTests(unittest.TestCase):
+    UPLINK = ipaddress.IPv4Network("192.168.1.0/24")
+
+    def lab(self, *routes, gateway=""):
+        settings = live.LiveSettings(closed=[closed("eth1", "172.20.10.1"), closed("eth2", "172.20.20.1")])
+        settings.routes = list(routes)
+        settings.default_gateway = gateway
+        return settings
+
+    def test_route_behind_a_lab_router_goes_on_that_adapter(self):
+        settings = self.lab(live.RouteSetting("Lab core", "10.50.0.0/16", "172.20.10.254", 50))
+        files = live.networkd_files(settings)
+        self.assertIn("[Route]\nDestination=10.50.0.0/16\nGateway=172.20.10.254\nMetric=50", files["11-eth1.network"])
+        self.assertNotIn("10.50.0.0/16", files["10-eth0.network"])
+        self.assertEqual(live.validate(settings, uplink_network=self.UPLINK), [])
+
+    def test_routed_lab_subnet_gets_the_networks_internet_policy(self):
+        settings = self.lab(live.RouteSetting("", "10.50.0.0/16", "172.20.10.254"))
+        rules = [" ".join(item) for item in live.forward_commands(settings)]
+        self.assertIn("iptables -t nat -A PROXYLITE-SNAT -o eth0 -s 10.50.0.0/16 -j MASQUERADE", rules)
+        self.assertIn("iptables -A PROXYLITE-FWD -o eth0 -s 10.50.0.0/16 -d 192.168.0.0/16 -j DROP", rules)
+        self.assertIn("iptables -A PROXYLITE-FWD -o eth0 -s 10.50.0.0/16 -d 0.0.0.0/0 -j ACCEPT", rules)
+
+    def test_forward_and_relay_can_target_a_routed_lab_subnet(self):
+        settings = self.lab(live.RouteSetting("", "10.50.0.0/16", "172.20.10.254"))
+        settings.forwards = [live.PortForward(name="RDP", target="10.50.1.10")]
+        settings.closed[1].dhcp, settings.closed[1].relay = False, "10.50.1.5"
+        live.validate(settings, uplink_network=self.UPLINK)
+        rules = [" ".join(item) for item in live.forward_commands(settings)]
+        self.assertTrue(any("-o eth1 -d 10.50.1.10/32 -p tcp --dport 3389" in item for item in rules))
+        self.assertIn("dhcp-relay=172.20.20.1,10.50.1.5", live.dnsmasq_config(settings))
+
+    def test_route_on_the_eth0_side(self):
+        settings = self.lab(live.RouteSetting("Office", "10.20.0.0/16", "192.168.1.254", 20))
+        self.assertEqual(live.validate(settings, uplink_network=self.UPLINK), [])
+        eth0 = live.uplink_networkd(settings)
+        self.assertIn("[Route]\nDestination=10.20.0.0/16\nGateway=192.168.1.254\nMetric=20", eth0)
+        with self.assertRaisesRegex(live.LiveConfigError, "must be in eth0's network"):
+            live.validate(self.lab(live.RouteSetting("", "10.20.0.0/16", "192.168.9.254")), uplink_network=self.UPLINK)
+        warnings = live.validate(settings)  # eth0 has no address yet
+        self.assertTrue(any("once eth0 has an address" in item for item in warnings))
+
+    def test_route_validation(self):
+        cases = (
+            (live.RouteSetting("", "0.0.0.0/0", "192.168.1.254"), "Default gateway"),
+            (live.RouteSetting("", "10.50.0.0/16", "10.50.0.1"), "cannot be inside"),
+            (live.RouteSetting("", "172.20.10.128/25", "192.168.1.254"), "overlaps closed network eth1"),
+            (live.RouteSetting("", "192.168.1.0/25", "172.20.10.254"), "overlaps the eth0 network"),
+            (live.RouteSetting("", "10.50.0.0/16", "172.20.10.1"), "the appliance itself"),
+            (live.RouteSetting("", "lab", "172.20.10.254"), "not a subnet"),
+            (live.RouteSetting("", "10.50.0.0/16", "router"), "not an IPv4 address"),
+            (live.RouteSetting("", "10.50.0.0/16", "172.20.10.254", 0), "between 1 and 32767"),
+        )
+        for route, message in cases:
+            with self.assertRaisesRegex(live.LiveConfigError, message, msg=route.destination):
+                live.validate(self.lab(route), uplink_network=self.UPLINK)
+
+    def test_primary_and_backup_route_need_different_metrics(self):
+        first = live.RouteSetting("A", "10.50.0.0/16", "172.20.10.254", 10)
+        second = live.RouteSetting("B", "10.50.0.0/16", "172.20.20.254", 10)
+        with self.assertRaisesRegex(live.LiveConfigError, "give one another metric"):
+            live.validate(self.lab(first, second), uplink_network=self.UPLINK)
+        second.metric = 20
+        live.validate(self.lab(first, second), uplink_network=self.UPLINK)
+
+    def test_disabled_and_absent_routes_are_skipped(self):
+        off = live.RouteSetting("", "10.50.0.0/16", "172.20.10.254", enabled=False)
+        self.assertNotIn("10.50.0.0", live.networkd_files(self.lab(off))["11-eth1.network"])
+        on = live.RouteSetting("", "10.60.0.0/16", "172.20.20.254")
+        files = live.networkd_files(self.lab(on), present=["eth0", "eth1"])
+        self.assertFalse(any("10.60.0.0" in text for text in files.values()))
+
+    def test_default_gateway_override(self):
+        dhcp = live.uplink_networkd(self.lab(gateway="192.168.1.250"))
+        self.assertIn("UseGateway=false", dhcp)
+        self.assertIn("[Route]\nGateway=192.168.1.250", dhcp)
+        static = self.lab(gateway="192.168.1.250")
+        static.uplink = live.UplinkSettings("static", "192.168.1.20/24", "192.168.1.1")
+        text = live.uplink_networkd(static)
+        self.assertNotIn("Gateway=192.168.1.1", text)
+        self.assertIn("Gateway=192.168.1.250", text)
+        self.assertNotIn("UseGateway", live.uplink_networkd(self.lab()))
+        for bad, message in (("172.20.10.254", "not in a closed network"), ("10.9.9.9", "not in eth0's network")):
+            with self.assertRaisesRegex(live.LiveConfigError, message):
+                live.validate(self.lab(gateway=bad), uplink_network=self.UPLINK)
+
+    def test_routes_round_trip(self):
+        settings = self.lab(live.RouteSetting("Lab core", "10.50.0.0/16", "172.20.10.254", 50), gateway="192.168.1.250")
+        self.assertEqual(live.LiveSettings.from_json(settings.to_json()), settings)
+
+
 class RenderTests(unittest.TestCase):
     def test_dnsmasq_serves_dhcp_and_dns_for_closed_networks(self):
         settings = live.LiveSettings(closed=[closed(), closed("eth2", "172.20.20.1", outbound="none")])

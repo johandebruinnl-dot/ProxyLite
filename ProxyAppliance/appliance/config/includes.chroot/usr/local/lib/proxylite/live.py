@@ -146,6 +146,36 @@ class PortForward:
         return self.name or f"{self.port}->{self.target}:{self.target_port}"
 
 
+MAX_ROUTES = 64
+
+
+@dataclass
+class RouteSetting:
+    """A subnet outside the appliance, reached through a next-hop router.
+
+    The next hop sits on the eth0 side (another production router) or inside a
+    closed network (a lab router or layer-3 switch with subnets behind it).
+    """
+
+    name: str = ""
+    destination: str = ""  # a.b.c.d/nn
+    next_hop: str = ""
+    metric: int = 100
+    enabled: bool = True
+
+    def network(self) -> ipaddress.IPv4Network:
+        try:
+            return ipaddress.IPv4Network(self.destination.strip(), strict=False)
+        except ValueError as exc:
+            raise LiveConfigError(f"Route {self.label()}: {self.destination!r} is not a subnet like 10.50.0.0/16") from exc
+
+    def hop(self) -> ipaddress.IPv4Address:
+        return _ip(self.next_hop, f"Route {self.label()} next hop")
+
+    def label(self) -> str:
+        return self.name or f"{self.destination} via {self.next_hop}"
+
+
 @dataclass
 class LiveSettings:
     hostname: str = "proxy-menow"
@@ -154,6 +184,9 @@ class LiveSettings:
     closed_can_talk: bool = False
     lldp_on_uplink: bool = True
     forwards: list[PortForward] = field(default_factory=list)
+    routes: list[RouteSetting] = field(default_factory=list)
+    # Optional: replaces eth0's gateway (from DHCP or the static setting).
+    default_gateway: str = ""
 
     def closed_for(self, adapter: str) -> ClosedNetwork | None:
         return next((item for item in self.closed if item.adapter == adapter), None)
@@ -180,6 +213,8 @@ class LiveSettings:
             closed_can_talk=bool(data.get("closed_can_talk", False)),
             lldp_on_uplink=bool(data.get("lldp_on_uplink", True)),
             forwards=[PortForward(**item) for item in data.get("forwards", [])],
+            routes=[RouteSetting(**item) for item in data.get("routes", [])],
+            default_gateway=str(data.get("default_gateway", "")),
         )
 
 
@@ -355,6 +390,33 @@ def validate(settings: LiveSettings, present: Iterable[str] = (), uplink_network
         home = relay_home(settings, ipaddress.IPv4Address(forward.target.strip()))
         if present_set and home is not None and home.adapter not in present_set:
             warnings.append(f"Forward {forward.label()} waits for {home.adapter} to be attached")
+    if len(settings.routes) > MAX_ROUTES:
+        raise LiveConfigError(f"At most {MAX_ROUTES} routes")
+    seen_routes: dict[tuple[str, int], str] = {}
+    for route in settings.routes:
+        route_warnings = validate_route(route, settings, uplink_network)
+        if not route.enabled:
+            continue
+        warnings.extend(route_warnings)
+        key = (str(route.network()), int(route.metric))
+        if key in seen_routes:
+            raise LiveConfigError(
+                f"Routes {seen_routes[key]} and {route.label()} both go to {key[0]} with metric {key[1]}; give one another metric"
+            )
+        seen_routes[key] = route.label()
+        home = route_home(settings, route)
+        if present_set and home is not None and home.adapter not in present_set:
+            warnings.append(f"Route {route.label()} waits for {home.adapter} to be attached")
+    if settings.default_gateway.strip():
+        gateway = _ip(settings.default_gateway, "Default gateway")
+        if any(gateway in item.network() for item in settings.closed):
+            raise LiveConfigError("Default gateway must be on eth0's network, not in a closed network")
+        if uplink_network is not None and gateway not in uplink_network:
+            raise LiveConfigError(f"Default gateway {gateway} is not in eth0's network ({uplink_network})")
+        if static is not None and gateway == static.ip:
+            raise LiveConfigError("Default gateway cannot be eth0's own address")
+        if uplink_network is None:
+            warnings.append(f"Default gateway {gateway} is used once eth0 has an address in its network")
     return warnings
 
 
@@ -398,8 +460,85 @@ def active_forwards(settings: "LiveSettings", present: Iterable[str] | None = No
 
 
 def relay_home(settings: "LiveSettings", server: ipaddress.IPv4Address) -> "ClosedNetwork | None":
-    """The closed network that holds a relay's DHCP server."""
-    return next((item for item in settings.closed if server in item.network()), None)
+    """The closed network that holds an address: directly, or behind a lab
+    router reached through a route whose next hop is in that network."""
+    direct = next((item for item in settings.closed if server in item.network()), None)
+    if direct is not None:
+        return direct
+    best: tuple[int, ClosedNetwork] | None = None
+    for route in settings.routes:
+        if not route.enabled:
+            continue
+        try:
+            network = route.network()
+        except LiveConfigError:
+            continue
+        home = route_home(settings, route)
+        if home is not None and server in network and (best is None or network.prefixlen > best[0]):
+            best = (network.prefixlen, home)
+    return best[1] if best else None
+
+
+def route_home(settings: "LiveSettings", route: RouteSetting) -> "ClosedNetwork | None":
+    """The closed network whose subnet holds the route's next hop (None = eth0 side)."""
+    try:
+        hop = route.hop()
+    except LiveConfigError:
+        return None
+    return next((item for item in settings.closed if hop in item.network()), None)
+
+
+def route_adapter(settings: "LiveSettings", route: RouteSetting) -> str:
+    home = route_home(settings, route)
+    return home.adapter if home is not None else UPLINK
+
+
+def routed_subnets(settings: "LiveSettings", adapter: str) -> list[ipaddress.IPv4Network]:
+    """Subnets behind a lab router in the given closed network."""
+    result = []
+    for route in settings.routes:
+        if route.enabled and route_adapter(settings, route) == adapter:
+            try:
+                result.append(route.network())
+            except LiveConfigError:
+                continue
+    return result
+
+
+def validate_route(route: RouteSetting, settings: "LiveSettings",
+                   uplink_net: ipaddress.IPv4Network | None = None) -> list[str]:
+    """Raise for a broken route; return warnings."""
+    warnings: list[str] = []
+    label = route.label()
+    network = route.network()
+    if network.prefixlen == 0:
+        raise LiveConfigError(f"Route {label}: use 'Default gateway' for 0.0.0.0/0")
+    hop = route.hop()
+    try:
+        metric = int(route.metric)
+    except (TypeError, ValueError) as exc:
+        raise LiveConfigError(f"Route {label}: metric must be a number") from exc
+    if not 1 <= metric <= 32767:
+        raise LiveConfigError(f"Route {label}: metric must be between 1 and 32767")
+    if hop in network:
+        raise LiveConfigError(f"Route {label}: the next hop {hop} cannot be inside {network} itself")
+    for item in settings.closed:
+        if network.overlaps(item.network()):
+            raise LiveConfigError(f"Route {label}: {network} overlaps closed network {item.adapter} ({item.network()})")
+    if uplink_net is not None and network.overlaps(uplink_net):
+        raise LiveConfigError(f"Route {label}: {network} overlaps the eth0 network ({uplink_net})")
+    home = route_home(settings, route)
+    if home is not None:
+        if hop == home.interface().ip:
+            raise LiveConfigError(f"Route {label}: {hop} is the appliance itself; use the lab router's address")
+    elif uplink_net is not None:
+        if hop not in uplink_net:
+            raise LiveConfigError(
+                f"Route {label}: next hop {hop} must be in eth0's network ({uplink_net}) or in a closed network"
+            )
+    else:
+        warnings.append(f"Route {label}: next hop {hop} is used once eth0 has an address in its network")
+    return warnings
 
 
 def reach_pairs(settings: "LiveSettings", present: Iterable[str] | None = None) -> list[tuple[str, str]]:
@@ -460,18 +599,28 @@ def build_appliance_config(settings: LiveSettings, present: Iterable[str] | None
     for item in closed:
         if item.outbound == "none":
             continue
-        subnet = item.network()
-        masquerade_sources.append(subnet)
-        if item.outbound == "internet":
-            for blocked in PRIVATE_RANGES:
-                rules.append(
-                    appliance.FirewallRule(
-                        f"{item.adapter} no private ranges", "drop", "downstream-to-external", "any", subnet, blocked
+        # Subnets behind a lab router in this network get the same outbound policy.
+        for subnet in [item.network(), *routed_subnets(settings, item.adapter)]:
+            masquerade_sources.append(subnet)
+            if item.outbound == "internet":
+                for blocked in PRIVATE_RANGES:
+                    rules.append(
+                        appliance.FirewallRule(
+                            f"{item.adapter} no private ranges", "drop", "downstream-to-external", "any", subnet, blocked
+                        )
                     )
-                )
-        rules.append(
-            appliance.FirewallRule(f"{item.adapter} outbound", "allow", "downstream-to-external", "any", subnet, anywhere)
-        )
+            rules.append(
+                appliance.FirewallRule(f"{item.adapter} outbound", "allow", "downstream-to-external", "any", subnet, anywhere)
+            )
+
+    active_names = {item.adapter for item in closed}
+    static_routes = []
+    for route in settings.routes:
+        adapter = route_adapter(settings, route)
+        if route.enabled and adapter in active_names:
+            static_routes.append(
+                appliance.StaticRoute(route.label(), adapter, route.network(), route.hop(), int(route.metric))
+            )
 
     gateway = None
     dns: tuple[ipaddress.IPv4Address, ...] = ()
@@ -488,6 +637,7 @@ def build_appliance_config(settings: LiveSettings, present: Iterable[str] | None
         operating_mode="router",
         route_internal=settings.closed_can_talk,
         forward_policy="restricted",
+        static_routes=tuple(static_routes),
         firewall_rules=tuple(rules),
         egress_masquerade=appliance.EgressMasquerade(bool(masquerade_sources), tuple(masquerade_sources), ()),
     )
@@ -588,16 +738,24 @@ def dnsmasq_config(settings: LiveSettings, present: Iterable[str] | None = None)
 
 
 def uplink_networkd(settings: LiveSettings) -> str:
+    override = settings.default_gateway.strip()
     lines = ["[Match]", f"Name={UPLINK}", "", "[Network]", "IPv6AcceptRA=no", "LinkLocalAddressing=no"]
     if settings.uplink.mode == "dhcp":
         # ClientIdentifier=mac: one stable identity, so the upstream DHCP server
         # does not see two clients (and keep a stale lease) during boot.
         lines.extend(["DHCP=ipv4", "", "[DHCPv4]", "ClientIdentifier=mac", "UseDNS=true", "UseHostname=false"])
+        if override:
+            lines.append("UseGateway=false")
     else:
         lines.append(f"Address={settings.uplink.address.strip()}")
-        if settings.uplink.gateway.strip():
+        if settings.uplink.gateway.strip() and not override:
             lines.append(f"Gateway={settings.uplink.gateway.strip()}")
         lines.extend(f"DNS={item}" for item in parse_dns(settings.uplink.dns))
+    if override:
+        lines.extend(["", "[Route]", f"Gateway={override}"])
+    for route in settings.routes:
+        if route.enabled and route_adapter(settings, route) == UPLINK:
+            lines.extend(["", "[Route]", f"Destination={route.network()}", f"Gateway={route.hop()}", f"Metric={int(route.metric)}"])
     return "\n".join(lines) + "\n"
 
 

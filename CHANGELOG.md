@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.3 - 2026-12-16
+
+- Routing table (console screen 6 Routes): subnets outside the appliance
+  reached through a next-hop router, with metric (primary/backup) and on/off.
+  The next hop can be on the eth0 side or inside a closed network (a lab
+  router or layer-3 switch). Subnets behind a lab router follow that closed
+  network's outbound, reach, port-forward and DHCP-relay rules.
+- Optional default gateway: replaces the one eth0 gets from DHCP or its
+  static setting (must be on eth0's network).
+- Screen-test tools kept in ProxyAppliance/tests/harness.
+
 ## 0.6.2 - 2026-12-12
 
 - Port forwards ("pinholes") from the eth0 side into one lab machine, for

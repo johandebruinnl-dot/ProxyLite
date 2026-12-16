@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import live  # noqa: E402
 import pinger  # noqa: E402
 
-VERSION = "0.6.2"
+VERSION = "0.6.3"
 PRODUCT = "Proxy.meNOW!"
 
 # meNOW! palette for the Linux console (navy canvas, orange accents).
@@ -46,7 +46,7 @@ def brand_palette() -> None:
         sys.stdout.flush()
     except OSError:
         pass
-VIEWS = ("Network", "Ping", "Trace", "Info", "Forwards")
+VIEWS = ("Network", "Ping", "Trace", "Info", "Forwards", "Routes")
 REFRESH_SECONDS = 2.0
 LLDP_SECONDS = 5.0
 CHECK_SECONDS = 20.0
@@ -550,8 +550,10 @@ class Console:
             self.draw_trace(body_top, body_bottom)
         elif self.view == 3:
             self.draw_info(body_top, body_bottom, adapters, lldp, gateway)
-        else:
+        elif self.view == 4:
             self.draw_forwards(body_top, body_bottom, addresses)
+        else:
+            self.draw_routes(body_top, body_bottom, addresses, gateway)
 
         put(screen, height - 3, 0, "-" * width, Colors.dim)
         put(screen, height - 2, 1, self.message, self.message_attr, width - 2)
@@ -563,7 +565,7 @@ class Console:
             brand_palette()
 
     def help_text(self) -> str:
-        common = "1-5/Tab view  S shell  X power"
+        common = "1-6/Tab view  S shell  X power"
         if self.view == 0:
             return f"Up/Down select  Enter set up  Del remove  O options  A re-apply  {common}"
         if self.view == 1:
@@ -572,6 +574,8 @@ class Console:
             return f"T traceroute  W sweep subnet  Enter rerun  Del remove  {common}"
         if self.view == 4:
             return f"N new forward  Enter edit  Space on/off  Del remove  {common}"
+        if self.view == 5:
+            return f"N new route  Enter edit  Space on/off  Del remove  D default gateway  {common}"
         return f"Up/Down scroll  {common}"
 
     def draw_network(self, top: int, bottom: int, adapters: list[live.AdapterState], lldp: dict, gateway: str) -> None:
@@ -630,6 +634,13 @@ class Console:
             count = sum(1 for item in self.settings.forwards if item.enabled)
             text = f"Port forwards into the lab: {count} (screen 5)." if count else "No port forwards: nothing from this side gets in (screen 5 adds them)."
             put(screen, y + 2, 3, text, 0, width - 4)
+            eth0_routes = sum(1 for item in self.settings.routes if item.enabled and live.route_adapter(self.settings, item) == live.UPLINK)
+            override = self.settings.default_gateway.strip()
+            if override or eth0_routes:
+                parts = [f"default gateway set to {override}"] if override else []
+                if eth0_routes:
+                    parts.append(f"{eth0_routes} route(s) via routers on this side")
+                put(screen, y + 3, 3, "Routing: " + ", ".join(parts) + " (screen 6).", 0, width - 4)
         elif closed:
             text = (
                 f"Closed network {closed.network()}  gateway {closed.gateway}  outbound: {live.OUTBOUND_LABELS[closed.outbound]}"
@@ -641,9 +652,14 @@ class Console:
                 others = "may reach " + ", ".join(closed.reach_targets()) + " (other closed networks stay closed)"
             else:
                 others = "cannot reach other closed networks"
+            line = y + 2
             if closed.dhcp_mode() == "relay":
                 relayed = ", ".join(closed.relay.replace(",", " ").split())
-                put(screen, y + 2, 3, f"DHCP requests are relayed to {relayed}.", 0, width - 4)
+                put(screen, line, 3, f"DHCP requests are relayed to {relayed}.", 0, width - 4)
+                line += 1
+            behind = [str(item) for item in live.routed_subnets(self.settings, closed.adapter)]
+            if behind:
+                put(screen, line, 3, "Routed behind a lab router here: " + ", ".join(behind) + " (screen 6).", 0, width - 4)
             inbound = [item for item in self.settings.forwards if item.enabled and self._forward_net(item) == closed.adapter]
             first = (f"From eth0 only {len(inbound)} port forward(s) come in" if inbound
                      else "Nothing on eth0's side can connect in")
@@ -764,7 +780,7 @@ class Console:
         if key == curses.KEY_RESIZE:
             self.screen.erase()
             return
-        if isinstance(key, str) and key in "12345" and key:
+        if isinstance(key, str) and key in "123456" and key:
             self.view = int(key) - 1
             return
         if key == "\t":
@@ -796,6 +812,8 @@ class Console:
             self.handle_trace(key, lower)
         elif view == "Forwards":
             self.handle_forwards(key, lower)
+        elif view == "Routes":
+            self.handle_routes(key, lower)
 
     def selected_adapter(self) -> str | None:
         with self.snapshot.lock:
@@ -1252,6 +1270,161 @@ class Console:
         title = "New port forward" if existing is None else f"Port forward {existing.label()}"
         Form(self.screen, title, fields, values, note="From the eth0 side into one lab machine. Off unless you add one.",
              on_submit=submit).run()
+
+
+    # ----- routes -----------------------------------------------------
+
+    def _route_state(self, route: live.RouteSetting, present: set) -> str:
+        if not route.enabled:
+            return "off"
+        adapter = live.route_adapter(self.settings, route)
+        if adapter not in present:
+            return "waiting"
+        if adapter == live.UPLINK:
+            with self.snapshot.lock:
+                uplink_net = live.uplink_network(self.snapshot.addresses)
+            try:
+                if uplink_net is None or route.hop() not in uplink_net:
+                    return "waiting"
+            except live.LiveConfigError:
+                return "invalid"
+        return "active"
+
+    def draw_routes(self, top: int, bottom: int, addresses: dict, gateway: str) -> None:
+        screen = self.screen
+        width = screen.getmaxyx()[1]
+        override = self.settings.default_gateway.strip()
+        text = (f"Default gateway: {override} (set here; replaces eth0's own)" if override
+                else f"Default gateway: from eth0 ({gateway or 'none yet'}). Press D to set one.")
+        put(screen, top, 1, text, Colors.key if override else 0, width - 2)
+        if not self.settings.routes:
+            put(screen, top + 2, 2, "No routes. Subnets outside the appliance can be reached through a next-hop router.", 0)
+            put(screen, top + 3, 2, "Press N to add one, for example:", 0)
+            put(screen, top + 4, 4, "10.50.0.0/16  via 172.20.10.254   (a lab router in closed network eth1)", Colors.key)
+            put(screen, top + 5, 4, "10.20.0.0/16  via 192.168.1.254   (another router on the eth0 side)", Colors.key)
+            return
+        header = cols([("NAME", 18), ("SUBNET", 19), ("NEXT HOP", 16), ("VIA", 6), ("METRIC", 7), ("STATE", 8), ("BEHIND", 40)])
+        put(screen, top + 2, 1, header, curses.A_BOLD)
+        self.row["Routes"] = min(self.row["Routes"], len(self.settings.routes) - 1)
+        present = set(self.present())
+        y = top + 3
+        for index, item in enumerate(self.settings.routes):
+            adapter = live.route_adapter(self.settings, item)
+            home = live.route_home(self.settings, item)
+            behind = f"lab router in {home.label or home.adapter}" if home else "router on the eth0 side"
+            state = self._route_state(item, present)
+            line = cols([
+                (item.name or "-", 18), (item.destination, 19), (item.next_hop, 16), (adapter, 6),
+                (str(item.metric), 7), (state, 8), (behind, 40),
+            ])
+            selected = index == self.row["Routes"]
+            put(screen, y, 1, line.ljust(width - 2), Colors.select if selected else (0 if item.enabled else Colors.dim))
+            y += 1
+            if y >= bottom - 3:
+                break
+        put(screen, bottom - 2, 1, "The router behind a closed network needs a route back (default gateway) to this appliance.",
+            Colors.dim, width - 2)
+
+    def handle_routes(self, key: Any, lower: Any) -> None:
+        items = self.settings.routes
+        index = min(self.row["Routes"], len(items) - 1) if items else -1
+        if lower == "n":
+            self.edit_route(None)
+        elif lower == "d":
+            self.edit_default_gateway()
+        elif key in ("\n", "\r", curses.KEY_ENTER) and index >= 0:
+            self.edit_route(index)
+        elif lower == " " and index >= 0:
+            previous = [live.RouteSetting(**vars(item)) for item in items]
+            items[index].enabled = not items[index].enabled
+            if not self.apply():
+                self.settings.routes = previous
+        elif key in (curses.KEY_DC, curses.KEY_BACKSPACE, "\x7f") and index >= 0:
+            if confirm(self.screen, "Remove route", f"Remove route {items[index].label()}?"):
+                previous = list(items)
+                del items[index]
+                if not self.apply():
+                    self.settings.routes = previous
+
+    def edit_route(self, index: int | None) -> None:
+        existing = self.settings.routes[index] if index is not None else None
+        route = existing or live.RouteSetting()
+        values = {
+            "name": route.name,
+            "destination": route.destination,
+            "next_hop": route.next_hop,
+            "metric": str(route.metric),
+            "enabled": route.enabled,
+        }
+        fields = [
+            Field("name", "Name", hint="A label, for example Lab core switch"),
+            Field("destination", "Subnet", hint="The subnet to reach, for example 10.50.0.0/16"),
+            Field("next_hop", "Next hop", hint="The router that knows it: in a closed network or on eth0's network"),
+            Field("metric", "Metric", hint="Lower wins; give a backup route to the same subnet a higher metric"),
+            Field("enabled", "Active", "bool"),
+            Field("save", "Save and apply", "button"),
+            Field("cancel", "Cancel", "button"),
+        ]
+        previous = [live.RouteSetting(**vars(item)) for item in self.settings.routes]
+
+        def submit(v: dict, button: str) -> str | None:
+            if button == "cancel":
+                return None
+            try:
+                metric = int(v["metric"] or "100")
+            except ValueError:
+                return "Metric must be a number, for example 100"
+            candidate = live.RouteSetting(
+                name=v["name"].strip(), destination=v["destination"].strip(), next_hop=v["next_hop"].strip(),
+                metric=metric, enabled=bool(v["enabled"]),
+            )
+            with self.snapshot.lock:
+                uplink_net = live.uplink_network(self.snapshot.addresses)
+            if self.settings.uplink.mode == "static":
+                try:
+                    uplink_net = live.ipaddress.IPv4Interface(self.settings.uplink.address.strip()).network
+                except ValueError:
+                    pass
+            try:
+                live.validate_route(candidate, self.settings, uplink_net)
+            except live.LiveConfigError as exc:
+                return str(exc)
+            if index is None:
+                self.settings.routes.append(candidate)
+            else:
+                self.settings.routes[index] = candidate
+            if not self.apply():
+                self.settings.routes = previous
+                return self.message.replace("Not applied: ", "")
+            if index is None:
+                self.row["Routes"] = len(self.settings.routes) - 1
+            return None
+
+        title = "New route" if existing is None else f"Route {existing.label()}"
+        Form(self.screen, title, fields, values,
+             note="A subnet outside the appliance, reached through a next-hop router.", on_submit=submit).run()
+
+    def edit_default_gateway(self) -> None:
+        values = {"gateway": self.settings.default_gateway}
+        fields = [
+            Field("gateway", "Default gateway",
+                  hint="Optional: a router on eth0's network; empty = eth0's own gateway (DHCP or static)"),
+            Field("save", "Save and apply", "button"),
+            Field("cancel", "Cancel", "button"),
+        ]
+        previous = self.settings.default_gateway
+
+        def submit(v: dict, button: str) -> str | None:
+            if button == "cancel":
+                return None
+            self.settings.default_gateway = v["gateway"].strip()
+            if not self.apply():
+                self.settings.default_gateway = previous
+                return self.message.replace("Not applied: ", "")
+            return None
+
+        Form(self.screen, "Default gateway", fields, values,
+             note="Replaces the gateway eth0 gets from DHCP or its static setting.", on_submit=submit).run()
 
     # ----- system ------------------------------------------------------
 
