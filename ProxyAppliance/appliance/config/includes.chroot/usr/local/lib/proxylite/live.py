@@ -46,7 +46,7 @@ OUTBOUND_CHOICES = ("internet", "internet+lan", "none")
 OUTBOUND_LABELS = {
     "internet": "Internet only",
     "internet+lan": "Internet and uplink LAN",
-    "none": "None (fully closed)",
+    "none": "No Internet (blocked)",
 }
 # Destinations a closed network may not reach when its outbound policy is
 # "Internet only": every private, shared and link-local IPv4 range.
@@ -187,6 +187,9 @@ class LiveSettings:
     routes: list[RouteSetting] = field(default_factory=list)
     # Optional: replaces eth0's gateway (from DHCP or the static setting).
     default_gateway: str = ""
+    # Adapter name -> MAC address.  The eth order can change between starts, so
+    # settings follow the MAC address, never just the name.
+    macs: dict[str, str] = field(default_factory=dict)
 
     def closed_for(self, adapter: str) -> ClosedNetwork | None:
         return next((item for item in self.closed if item.adapter == adapter), None)
@@ -215,12 +218,68 @@ class LiveSettings:
             forwards=[PortForward(**item) for item in data.get("forwards", [])],
             routes=[RouteSetting(**item) for item in data.get("routes", [])],
             default_gateway=str(data.get("default_gateway", "")),
+            macs={str(name): str(mac).lower() for name, mac in data.get("macs", {}).items()},
         )
 
 
 def adapter_index(name: str) -> int:
     match = ADAPTER_RE.fullmatch(name)
     return int(match.group(1)) if match else 999
+
+
+def record_macs(settings: LiveSettings, present: dict[str, str]) -> None:
+    """Remember which adapter (MAC) each configured name stands for."""
+    configured = {UPLINK} | {item.adapter for item in settings.closed}
+    macs = {name: mac for name, mac in settings.macs.items() if name in configured}
+    for name in configured:
+        if present.get(name) and (name not in macs or name == UPLINK):
+            macs[name] = present[name].lower()
+    settings.macs = dict(sorted(macs.items(), key=lambda item: adapter_index(item[0])))
+
+
+def plan_renames(saved: dict[str, str], present: dict[str, str], starting: bool = False) -> dict[str, str]:
+    """{current name: wanted name} so that every known MAC gets its saved name.
+
+    An unknown adapter never inherits a saved name (it could sit on the
+    production switch while the settings would start a DHCP server there); it
+    gets a free name and waits to be set up.  Only a missing uplink is taken
+    over, because eth0 offers no services: at start by the first unknown
+    adapter, later only by a new adapter that the kernel itself named eth0.
+    """
+    by_mac = {mac.lower(): name for name, mac in saved.items()}
+    wanted: dict[str, str] = {}
+    unknown = []
+    for name in sorted(present, key=adapter_index):
+        known = by_mac.get(present[name].lower())
+        if known is not None and known not in wanted.values():
+            wanted[name] = known
+        else:
+            unknown.append(name)
+    if UPLINK in saved and UPLINK not in wanted.values() and unknown and (starting or UPLINK in unknown):
+        heir = UPLINK if UPLINK in unknown else unknown[0]
+        unknown.remove(heir)
+        wanted[heir] = UPLINK
+    for name in unknown:
+        if name not in saved and name not in wanted.values():
+            wanted[name] = name
+    for name in unknown:
+        if name not in wanted:
+            taken = set(saved) | set(wanted.values()) | {UPLINK}
+            wanted[name] = next(f"eth{index}" for index in range(1, 100) if f"eth{index}" not in taken)
+    return {name: target for name, target in wanted.items() if name != target}
+
+
+def rename_adapters(renames: dict[str, str], runner: "Runner | None" = None) -> None:
+    """Rename in two steps, so that swapping two names works."""
+    runner = runner or Runner()
+    steps = list(enumerate(sorted(renames.items(), key=lambda item: adapter_index(item[0]))))
+    for index, (name, _) in steps:
+        runner.run(["ip", "-4", "address", "flush", "dev", name], allow_failure=True)
+        runner.run(["ip", "link", "set", "dev", name, "down"])
+        runner.run(["ip", "link", "set", "dev", name, "name", f"pmnow{index}"])
+    for index, (_, target) in steps:
+        runner.run(["ip", "link", "set", "dev", f"pmnow{index}", "name", target])
+        runner.run(["ip", "link", "set", "dev", target, "up"], allow_failure=True)
 
 
 def suggest_closed(adapter: str) -> ClosedNetwork:
@@ -763,6 +822,13 @@ def networkd_files(settings: LiveSettings, present: Iterable[str] | None = None)
     config = build_appliance_config(settings, present)
     files = appliance.networkd_files(config)
     files["10-eth0.network"] = uplink_networkd(settings)
+    for item in active_closed(settings, present):
+        mac = settings.macs.get(item.adapter)
+        if mac:
+            # Another adapter that happens to get this name must not get this address.
+            for name in files:
+                if name.endswith(f"-{item.adapter}.network"):
+                    files[name] = files[name].replace(f"Name={item.adapter}\n", f"Name={item.adapter}\nMACAddress={mac}\n", 1)
     return files
 
 

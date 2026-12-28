@@ -20,6 +20,8 @@ from typing import Iterable
 MAX_CONFIG_BYTES = 1_474_560
 INTERFACE_RE = re.compile(r"eth([0-9]{1,2})$")
 FLOPPY_MARKER = Path("/run/proxylite/floppy-config.txt")
+# Settings saved by the live console (store.py); the console restores those.
+SAVED_SETTINGS_MAGIC = b"PROXYMENOW-SETTINGS-"
 
 
 class ApplianceConfigError(RuntimeError):
@@ -646,6 +648,9 @@ def main(argv: Iterable[str] | None = None) -> int:
             if not args.optional:
                 raise
             print(f"ProxyLite: no floppy configuration ({exc}); use the live console on screen", flush=True)
+            return 0
+        if data.startswith(SAVED_SETTINGS_MAGIC):
+            print("ProxyLite: the floppy holds settings saved by the live console, which restores them", flush=True)
             return 0
         config = parse_config_bytes(data)
         if args.check:

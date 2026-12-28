@@ -23,6 +23,23 @@ ip addr add 192.168.50.10/24 dev eth0
 ip addr add 192.168.50.1/24 dev peer0
 ip route add default via 192.168.50.1
 export PYTHONPATH="$(ls "$WHEELS"/pyte-*.whl):$(ls "$WHEELS"/wcwidth-*.whl)"
-python3 "$DRIVER" "$LIB/console.py" "$STEPS" 2>&1
+# A file stands in for the virtual floppy; the test machine's own disks stay out of sight.
+truncate -s 1474560 /run/fd0
+mkdir -p /run/noblock
+cat > /run/console.py <<PY
+import runpy, sys
+from pathlib import Path
+sys.path.insert(0, "$LIB")
+import store
+store.scan.__defaults__ = (Path("/run/fd0"), Path("/run/noblock"), Path("/dev"))
+runpy.run_path("$LIB/console.py", run_name="__main__")
+PY
+python3 "$DRIVER" /run/console.py "$STEPS" 2>&1
+# Optional: a "restart" with another steps file, after running \$BETWEEN.
+if [ -n "$5" ]; then
+  rm -rf /run/proxylite /run/systemd/network
+  eval "$BETWEEN"
+  python3 "$DRIVER" /run/console.py "$5" 2>&1
+fi
 echo "--- calls to stand-in tools"
 sort /run/fakebin/calls.log 2>/dev/null | uniq -c

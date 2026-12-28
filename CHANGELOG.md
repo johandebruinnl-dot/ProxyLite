@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.4 - 2026-12-28
+
+- Settings can be saved: F2 writes them to a virtual floppy, or to a small
+  empty virtual disk where there is no floppy drive (Hyper-V Generation 2).
+  They come back at the next start. Two copies with checksums, so a power cut
+  during a save keeps the previous one. A disk is only used when it is
+  completely empty (up to 4 GB) or already holds these settings.
+- The screen shows Saved or NOT SAVED; an older Configurator floppy still
+  works and is only replaced after a confirmation.
+- Settings follow the adapter's MAC address. When the eth order changes, each
+  adapter gets its own name back; an unknown adapter never inherits settings.
+  M gives the settings of a missing adapter to a new one, or forgets them.
+- "No Internet (blocked)" is the new name of outbound "None (fully closed)":
+  the network has no way out, while port forwards such as RDP still come in
+  from the PCs or subnets in "Only from" (several allowed).
+- The console keeps its colours after leaving the shell.
+
 ## 0.6.3 - 2026-12-16
 
 - Routing table (console screen 6 Routes): subnets outside the appliance

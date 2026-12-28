@@ -14,7 +14,7 @@ import zlib
 KEYSYMS = {
     "ENTER": 0xFF0D, "ESC": 0xFF1B, "TAB": 0xFF09, "BS": 0xFF08, "DEL": 0xFFFF,
     "UP": 0xFF52, "DOWN": 0xFF54, "LEFT": 0xFF51, "RIGHT": 0xFF53,
-    "F10": 0xFFC7, "F1": 0xFFBE, "SPACE": 0x20, "HOME": 0xFF50, "END": 0xFF57,
+    "F10": 0xFFC7, "F2": 0xFFBF, "F1": 0xFFBE, "SPACE": 0x20, "HOME": 0xFF50, "END": 0xFF57,
 }
 SHIFT = 0xFFE1
 SHIFTED = '~!@#$%^&*()_+{}|:"<>?ABCDEFGHIJKLMNOPQRSTUVWXYZ'

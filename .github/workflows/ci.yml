@@ -31,6 +31,7 @@ jobs:
           python -m py_compile ProxyAppliance/appliance/config/includes.chroot/usr/local/lib/proxylite/appliance.py
           python -m py_compile ProxyAppliance/appliance/config/includes.chroot/usr/local/lib/proxylite/live.py
           python -m py_compile ProxyAppliance/appliance/config/includes.chroot/usr/local/lib/proxylite/pinger.py
+          python -m py_compile ProxyAppliance/appliance/config/includes.chroot/usr/local/lib/proxylite/store.py
           python -m py_compile ProxyAppliance/appliance/config/includes.chroot/usr/local/lib/proxylite/console.py
           python -m py_compile TinyPinger/config/includes.chroot/usr/local/lib/tinypinger/core.py
           python -m py_compile TinyPinger/config/includes.chroot/usr/local/lib/tinypinger/app.py

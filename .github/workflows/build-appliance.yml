@@ -28,6 +28,7 @@ jobs:
                 ca-certificates live-build xorriso isolinux syslinux-common \
                 grub-efi-amd64-bin grub-pc-bin squashfs-tools python3
               python3 -m unittest discover -s ../tests -p "test_*live*.py" -v
+              python3 -m unittest discover -s ../tests -p "test_store.py" -v
               python3 -m unittest discover -s ../tests -p "test_appliance.py" -v
               chmod +x build.sh auto/config config/hooks/live/*.hook.chroot
               ./build.sh

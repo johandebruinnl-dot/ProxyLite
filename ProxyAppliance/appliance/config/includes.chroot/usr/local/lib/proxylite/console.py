@@ -12,6 +12,7 @@ Keyboard only, plain text, works on the Hyper-V and VMware VM consoles.
 from __future__ import annotations
 
 import curses
+import json
 import os
 import subprocess
 import sys
@@ -24,8 +25,9 @@ from typing import Any, Callable
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import live  # noqa: E402
 import pinger  # noqa: E402
+import store  # noqa: E402
 
-VERSION = "0.6.3"
+VERSION = "0.6.4"
 PRODUCT = "Proxy.meNOW!"
 
 # meNOW! palette for the Linux console (navy canvas, orange accents).
@@ -410,7 +412,11 @@ class Console:
         self.row = {name: 0 for name in VIEWS}
         self.message = ""
         self.message_attr = 0
-        self.settings = live.load() or live.LiveSettings()
+        self.settings = live.LiveSettings()
+        self.saved_state: dict | None = None  # what the floppy or disk holds
+        self.saved_on = ""
+        self.saved_at = 0.0
+        self.saved_unreadable = False
         self.floppy = live.floppy_summary()
         self.snapshot = Snapshot()
         self.watcher = Watcher(self.snapshot)
@@ -428,13 +434,147 @@ class Console:
         curses.curs_set(0)
         self.screen.keypad(True)
         self.screen.timeout(250)
+        restored = self.restore()
         self.watcher.start()
         time.sleep(0.3)
         live.ensure_resolver()
         if self.floppy:
             self.say("Running the floppy configuration. Setting up an adapter here replaces it.", Colors.warn)
-        else:
-            self.apply(initial=True)
+        elif self.apply(initial=True) and restored and not self.message:
+            self.say(restored, Colors.ok)
+        if self.saved_unreadable:
+            self.say("The saved settings could not be read (damaged, or made by a newer version). Nothing was restored.", Colors.bad)
+
+    # ----- saved settings ---------------------------------------------
+
+    def restore(self) -> str:
+        """Load the settings at start.  Returns a message when a save was restored."""
+        running = live.load()  # the console itself restarted
+        media = store.scan()
+        found = store.newest(media)
+        if found is None:
+            self.saved_unreadable = any(item.kind == store.OURS for item in media)
+            if running is not None:
+                self.settings = running
+            return ""
+        try:
+            saved = live.LiveSettings.from_json(found.settings)
+        except (ValueError, TypeError, AttributeError):
+            self.saved_unreadable = True
+            if running is not None:
+                self.settings = running
+            return ""
+        self.saved_state = json.loads(saved.to_json())
+        self.saved_on, self.saved_at = found.label(), found.saved_at
+        if running is not None:
+            self.settings = running
+            return ""
+        if self.floppy:
+            return ""
+        self.settings = saved
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(found.saved_at))
+        return f"Settings restored from the {found.label()} (saved {when})."
+
+    def is_default(self) -> bool:
+        plain = live.LiveSettings(macs=self.settings.macs)
+        return self.settings == plain
+
+    def is_saved(self) -> bool:
+        return self.saved_state is not None and self.saved_state == json.loads(self.settings.to_json())
+
+    def save(self) -> None:
+        if self.floppy:
+            self.say("Nothing to save: the floppy's own configuration is running. Set up an adapter here first.", Colors.warn)
+            return
+        self.say("Saving...", Colors.warn)
+        self.draw()
+        media = store.scan()
+        medium = store.target(media)
+        if medium is None:
+            in_use = any(item.kind == store.OTHER for item in media)
+            Form(self.screen, "No place to save", [Field("ok", "OK", "button")], {},
+                 note="The disk found holds other data; it was not touched." if in_use
+                 else "Add a virtual floppy, or a small empty disk (Hyper-V Generation 2).").run()
+            self.say("Not saved. Add a virtual floppy or a small empty virtual disk (up to 4 GB), then press F2.", Colors.bad)
+            return
+        question = ""
+        if self.saved_unreadable:
+            question = f"Replace the unreadable settings on the {medium.label()}?"
+        elif medium.kind == store.LEGACY:
+            question = "The floppy holds an older Configurator setup. Replace it?"
+        elif medium.kind == store.OTHER:
+            question = "The floppy holds other data. Erase it and save here?"
+        elif medium.kind == store.BLANK and not medium.is_floppy:
+            question = f"Use the empty {medium.label()} for the settings?"
+        if question and not confirm(self.screen, "Save settings", question):
+            self.say("Not saved.", Colors.warn)
+            return
+        try:
+            done = store.write(medium, self.settings.to_json(), overwrite=bool(question))
+        except store.StoreError as exc:
+            self.say(f"Not saved: {exc}.", Colors.bad)
+            return
+        self.saved_state = json.loads(self.settings.to_json())
+        self.saved_on, self.saved_at, self.saved_unreadable = done.label(), done.saved_at, False
+        self.say(f"Saved to the {done.label()}. These settings come back at the next start.", Colors.ok)
+
+    # ----- adapters follow their MAC address --------------------------
+
+    def refresh_adapters(self) -> dict[str, str]:
+        addresses = live.ip_addresses()
+        adapters = live.adapter_states(addresses=addresses)
+        with self.snapshot.lock:
+            self.snapshot.adapters, self.snapshot.addresses = adapters, addresses
+        return {item.name: item.mac for item in adapters}
+
+    def reconcile(self, starting: bool = False) -> None:
+        """Give every known adapter its own name back before applying."""
+        present = self.refresh_adapters()
+        renames = live.plan_renames(self.settings.macs, present, starting)
+        if renames:
+            try:
+                live.rename_adapters(renames)
+            finally:
+                present = self.refresh_adapters()
+        live.record_macs(self.settings, present)
+
+    def missing(self) -> list[live.ClosedNetwork]:
+        present = set(self.present())
+        return [item for item in self.settings.closed if item.adapter not in present]
+
+    def take_over(self, name: str) -> None:
+        """Give a missing adapter's settings to the selected new adapter, or forget them."""
+        missing = self.missing()
+        if not missing:
+            return
+        usable = name != live.UPLINK and not self.settings.closed_for(name)
+        values = {"which": missing[0].adapter}
+        fields = [
+            Field("which", "Settings of", "choice", [(item.adapter, f"{item.adapter} {item.label}") for item in missing]),
+            Field("use", f"Use them for {name}", "button", visible=lambda v: usable),
+            Field("forget", "Forget them", "button"),
+            Field("cancel", "Cancel", "button"),
+        ]
+        note = (f"Use them only if {name} is on the same switch as the missing adapter." if usable
+                else "To move them, first select a new adapter that is not set up.")
+        choice = Form(self.screen, "Settings of a missing adapter", fields, values, note=note).run()
+        if choice == "forget":
+            previous = list(self.settings.closed)
+            self.settings.remove_closed(values["which"])
+            if not self.apply():
+                self.settings.closed = previous
+            return
+        if choice != "use":
+            return
+        with self.snapshot.lock:
+            mac = next((item.mac for item in self.snapshot.adapters if item.name == name), "")
+        if mac:
+            previous = dict(self.settings.macs)
+            self.settings.macs[values["which"]] = mac
+            if self.apply():
+                self.say(f"The new adapter is now {values['which']}. Press F2 to save.", Colors.ok)
+            else:
+                self.settings.macs = previous
 
     def say(self, text: str, attr: int = 0) -> None:
         self.message, self.message_attr = text, attr
@@ -444,6 +584,11 @@ class Console:
             return [item.name for item in self.snapshot.adapters]
 
     def apply(self, initial: bool = False) -> bool:
+        try:
+            self.reconcile(starting=initial)
+        except (live.LiveConfigError, OSError) as exc:
+            self.say(f"Not applied: adapters could not be matched ({exc})", Colors.bad)
+            return False
         present = self.present() or live.discover()
         with self.snapshot.lock:
             uplink_net = live.uplink_network(self.snapshot.addresses)
@@ -474,9 +619,14 @@ class Console:
         """A set-up adapter appeared or disappeared: re-apply so it follows."""
         if self.floppy:
             return
-        present = set(self.present())
-        wanted = {item.adapter for item in self.settings.closed if item.adapter in present}
-        if wanted != self.applied_present:
+        with self.snapshot.lock:
+            macs = {item.name: item.mac for item in self.snapshot.adapters}
+        wanted = {item.adapter for item in self.settings.closed
+                  if item.adapter in macs and self.settings.macs.get(item.adapter, macs[item.adapter]) == macs[item.adapter]}
+        if macs and live.plan_renames(self.settings.macs, macs):
+            if self.apply():
+                self.say("A new adapter was found and is not in use yet.", Colors.warn)
+        elif wanted != self.applied_present:
             changed = ", ".join(sorted(wanted ^ self.applied_present))
             if self.apply():
                 self.say(f"Adapter change detected ({changed}); configuration re-applied.", Colors.ok)
@@ -539,6 +689,10 @@ class Console:
             text = f"{name} {'OK' if value else ('--' if value is None else 'FAIL')}"
             x -= len(text) + 2
             put(screen, 1, x, text, Colors.ok if value else (Colors.dim if value is None else Colors.bad))
+        if self.is_saved():
+            put(screen, 1, x - 7, "Saved", Colors.ok)
+        elif not self.floppy and not self.is_default():
+            put(screen, 1, x - 16, "NOT SAVED (F2)", Colors.warn)
         put(screen, 2, 0, "-" * width, Colors.dim)
 
         body_top, body_bottom = 3, height - 3
@@ -563,9 +717,11 @@ class Console:
         if getattr(self, "repaint_palette", False):
             self.repaint_palette = False
             brand_palette()
+            # A framebuffer keeps the old colours until the text is drawn again.
+            screen.clearok(True)
 
     def help_text(self) -> str:
-        common = "1-6/Tab view  S shell  X power"
+        common = "1-6/Tab view  F2 save  S shell  X power"
         if self.view == 0:
             return f"Up/Down select  Enter set up  Del remove  O options  A re-apply  {common}"
         if self.view == 1:
@@ -666,6 +822,11 @@ class Console:
             put(screen, y + 1, 3, f"{first}; it {others}.", 0, width - 4)
         else:
             put(screen, y, 3, "Not used. Press Enter to make it a closed network (a suggestion is filled in).", Colors.warn, width - 4)
+        missing = [] if self.floppy else self.missing()
+        if missing:
+            names = ", ".join(f"{item.adapter} {item.label}".strip() for item in missing)
+            put(screen, bottom - 3, 1, f"Waiting for the adapter of: {names}. Its settings stay off until that adapter is back.", Colors.warn, width - 2)
+            put(screen, bottom - 2, 1, "Press M to give its settings to the selected new adapter, or to forget them.", Colors.warn, width - 2)
         if self.floppy:
             put(screen, bottom - 1, 1, "Floppy configuration active: " + self.floppy.replace("\n", "  "), Colors.warn, width - 2)
 
@@ -764,8 +925,13 @@ class Console:
         lines += [("", 0), ("UPLINK", curses.A_BOLD)]
         lines += [(f"  default route {gateway or 'none'}   upstream DNS {', '.join(live.upstream_dns()) or 'none'}", 0)]
         lines += [("", 0), ("THIS APPLIANCE", curses.A_BOLD)]
-        lines += [(f"  {PRODUCT} {VERSION}, a meNOW! product (menow.page). Diskless: settings live in memory", 0)]
-        lines += [("  and are lost at power-off.", 0)]
+        lines += [(f"  {PRODUCT} {VERSION}, a meNOW! product (menow.page).", 0)]
+        if self.saved_state is not None:
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(self.saved_at))
+            state = "up to date" if self.is_saved() else "there are newer changes, press F2 to save them"
+            lines += [(f"  Settings saved on the {self.saved_on}, {when}: {state}.", 0)]
+        else:
+            lines += [("  Settings are not saved: a restart forgets them. F2 saves to a virtual floppy or small empty disk.", Colors.warn)]
         lines += [("  Closed networks: DHCP and DNS from the appliance, outbound NAT through eth0; inbound only through port forwards (screen 5).", 0)]
         if self.floppy:
             lines += [("  Floppy configuration: " + self.floppy.replace("\n", "  "), Colors.warn)]
@@ -793,6 +959,9 @@ class Console:
             self.screen.clear()
             return
         lower = key.lower() if isinstance(key, str) else key
+        if key == curses.KEY_F2:
+            self.save()
+            return
         if lower == "s":
             self.shell()
             return
@@ -837,6 +1006,8 @@ class Console:
             self.edit_options()
         elif lower == "a":
             self.apply()
+        elif lower == "m" and name:
+            self.take_over(name)
 
     def edit_uplink(self) -> None:
         uplink = self.settings.uplink
@@ -927,7 +1098,7 @@ class Console:
             Field("relay", "  DHCP server", visible=relay_on,
                   hint="Its address in another closed network, e.g. 172.20.10.10 (two allowed)"),
             Field("outbound", "Outbound access", "choice", [(key, live.OUTBOUND_LABELS[key]) for key in live.OUTBOUND_CHOICES],
-                  hint="Internet only blocks all private ranges, so production stays out of reach"),
+                  hint="No Internet still lets port forwards in (screen 5), for example RDP"),
             Field("reach", "May reach", hint="Closed networks it may connect to, e.g. eth1 eth3, or all; empty = none"),
             Field("save", "Save and apply", "button"),
             Field("cancel", "Cancel", "button"),
@@ -959,7 +1130,7 @@ class Console:
                 return self.message.replace("Not applied: ", "")
             return None
 
-        note = f"{name}: private switch, NAT out through eth0, nothing comes in."
+        note = f"{name}: from the eth0 side only port forwards (screen 5) come in."
         if self.floppy:
             note = "Saving replaces the floppy configuration with live settings."
         Form(self.screen, f"{name} - closed network", fields, values, note=note, on_change=changed, on_submit=submit).run()
@@ -1234,7 +1405,7 @@ class Console:
             Field("port", "eth0 port", hint="The port you connect to on the appliance's eth0 address (RDP 3389)"),
             Field("target", "Lab machine", hint="Its address in a closed network, for example 172.20.10.10"),
             Field("target_port", "Lab machine port", hint="The port on the lab machine (RDP 3389)"),
-            Field("allowed_from", "Only from", hint="Optional: your admin PC or network, e.g. 192.168.1.20 or 192.168.1.0/24"),
+            Field("allowed_from", "Only from", hint="PCs or subnets, several allowed: 192.168.1.20 10.20.0.0/16; empty = anyone"),
             Field("enabled", "Active", "bool"),
             Field("save", "Save and apply", "button"),
             Field("cancel", "Cancel", "button"),
@@ -1448,7 +1619,13 @@ class Console:
             Field("poweroff", "Power off", "button"),
             Field("cancel", "Cancel", "button"),
         ]
-        choice = Form(self.screen, "Power", fields, {}, note="Settings are kept in memory only; a restart forgets them.").run()
+        if self.is_saved():
+            note = "The settings are saved and come back at the next start."
+        elif self.floppy or self.is_default():
+            note = "There are no changes to save."
+        else:
+            note = "Changes are NOT saved and will be lost. Esc, then F2 saves them."
+        choice = Form(self.screen, "Power", fields, {}, note=note).run()
         if choice in ("reboot", "poweroff"):
             for job in self.pings:
                 job.stop()

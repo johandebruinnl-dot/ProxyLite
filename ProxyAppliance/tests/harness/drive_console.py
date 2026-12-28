@@ -23,7 +23,7 @@ CONSOLE = sys.argv[1]
 COLS, ROWS = 128, 40
 KEYS = {
     "ENTER": "\r", "DOWN": "\x1b[B", "UP": "\x1b[A", "RIGHT": "\x1b[C", "LEFT": "\x1b[D",
-    "ESC": "\x1b", "F10": "\x1b[21~", "TAB": "\t", "DEL": "\x1b[3~", "BS": "\x7f", "SPACE": " ",
+    "ESC": "\x1b", "F10": "\x1b[21~", "F2": "\x1b[[B", "TAB": "\t", "DEL": "\x1b[3~", "BS": "\x7f", "SPACE": " ",
 }
 
 screen = pyte.Screen(COLS, ROWS)
