@@ -25,6 +25,8 @@ param(
     [string] $Name = "Proxy.meNOW",
     [string] $Path,
     [int] $MemoryMB = 1024,
+    # Optional: path of a new .vhdx (1 GB, dynamic) on which F2 saves the settings.
+    [string] $SettingsDisk,
     [switch] $Start
 )
 
@@ -32,6 +34,7 @@ $ErrorActionPreference = "Stop"
 
 if ($MemoryMB -lt 1024) { throw "Proxy.meNOW! needs at least 1024 MB; less fails while unpacking the live image." }
 $iso = (Resolve-Path -LiteralPath $IsoPath).Path
+if ($SettingsDisk -and (Test-Path -LiteralPath $SettingsDisk)) { throw "'$SettingsDisk' already exists. Choose a new file name." }
 if (Get-VM -Name $Name -ErrorAction SilentlyContinue) { throw "A VM named '$Name' already exists. Choose another -Name." }
 if (-not (Get-VMSwitch -Name $ExternalSwitch -ErrorAction SilentlyContinue)) {
     throw "Switch '$ExternalSwitch' does not exist. Get-VMSwitch lists the switches on this host."
@@ -61,6 +64,10 @@ $index = 1
 foreach ($switch in $PrivateSwitch) {
     Add-VMNetworkAdapter -VMName $Name -SwitchName $switch -Name "eth$index-$switch"
     $index++
+}
+if ($SettingsDisk) {
+    New-VHD -Path $SettingsDisk -SizeBytes 1GB -Dynamic | Out-Null
+    Add-VMHardDiskDrive -VMName $Name -Path $SettingsDisk
 }
 $dvd = Add-VMDvdDrive -VMName $Name -Path $iso -Passthru
 # The ISO's boot loader is not signed for Secure Boot.

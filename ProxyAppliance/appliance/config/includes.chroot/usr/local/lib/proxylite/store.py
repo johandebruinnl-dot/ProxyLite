@@ -20,8 +20,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 MAGIC = b"PROXYMENOW-SETTINGS-1\n"
-SLOT_SIZE = 512 * 1024
+# Small on purpose: an emulated floppy is as slow as a real one (some 40 KB/s).
+SLOT_SIZE = 32 * 1024
 SLOTS = 2
+DISK_HEAD = 1024 * 1024  # how much of a disk must be empty, besides its end
+TAIL = 16 * 1024
 FLOPPY = Path("/dev/fd0")
 FLOPPY_BYTES = 1_474_560
 # Hyper-V Manager cannot create a disk smaller than 1 GB; stay close to that so
@@ -61,7 +64,7 @@ def _encode(settings_json: str, sequence: int, saved_at: float) -> bytes:
     if len(data) > SLOT_SIZE:
         raise StoreError("the settings are too large to save")
     # Whole sectors, so nothing of an older, longer save is left behind the end.
-    return data + b"\0" * (-len(data) % 4096)
+    return data + b"\0" * (-len(data) % 512)
 
 
 def _decode(slot: bytes) -> tuple[int, float, str] | None:
@@ -91,11 +94,11 @@ def inspect(path: Path, is_floppy: bool) -> Medium:
     try:
         with open(path, "rb", buffering=0) as handle:
             size = _size(handle)
-            data = _read(handle, SLOT_SIZE * SLOTS)
+            data = _read(handle, SLOT_SIZE * SLOTS if is_floppy else DISK_HEAD)
             tail = b""
-            if size > len(data):
-                handle.seek(max(len(data), size - SLOT_SIZE))
-                tail = _read(handle, SLOT_SIZE)
+            if size > len(data) and not has_header(data) and not data.strip(b"\0"):
+                handle.seek(max(len(data), size - TAIL))
+                tail = _read(handle, TAIL)
     except OSError:
         return Medium(path, is_floppy, UNREADABLE)
     if len(data) < SLOT_SIZE * SLOTS:
@@ -142,7 +145,7 @@ def _small_disks(sys_block: Path, dev: Path) -> list[Path]:
             continue
         partitioned = any((item / "partition").exists() for item in base.glob(name + "*"))
         in_use = (base / "holders").is_dir() and any((base / "holders").iterdir())
-        if SLOT_SIZE * SLOTS <= size <= MAX_DISK_BYTES and not (read_only or partitioned or in_use):
+        if DISK_HEAD <= size <= MAX_DISK_BYTES and not (read_only or partitioned or in_use):
             result.append(dev / name)
     return result
 

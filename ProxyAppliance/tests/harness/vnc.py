@@ -2,6 +2,7 @@
 
   python vnc.py PORT shot OUT.png
   python vnc.py PORT keys "text|ENTER|F10|DOWN|WAIT2|..." [OUT.png]
+  python vnc.py PORT wait            until the console's title bar is on screen (3 minutes at most)
 
 The VM's .vmx needs RemoteDisplay.vnc.enabled = "TRUE", .ip = "127.0.0.1" and a .port.
 """
@@ -127,8 +128,32 @@ def screenshot(sock, width, height, path):
     print(f"saved {path} ({width}x{height})")
 
 
+TITLE_BAR = bytes((0x30, 0x20, 0x1A))  # the console's title colour as blue, green, red
+
+
+def console_is_up(port):
+    try:
+        sock, width, height = connect(port)
+        with sock:
+            sock.sendall(struct.pack(">BBHHHH", 3, 0, width - 8, 1, 1, 1))
+            if recv_exact(sock, 1)[0] != 0:
+                return False
+            recv_exact(sock, 15)
+            return width >= 1024 and recv_exact(sock, 4)[:3] == TITLE_BAR
+    except (OSError, ConnectionError):
+        return False
+
+
 def main():
     port, action = int(sys.argv[1]), sys.argv[2]
+    if action == "wait":
+        end = time.time() + 180
+        while not console_is_up(port):
+            if time.time() > end:
+                raise SystemExit("the console did not appear")
+            time.sleep(1.5)
+        time.sleep(3)  # first DHCP answer and adapter poll
+        return
     sock, width, height = connect(port)
     if action == "shot":
         screenshot(sock, width, height, sys.argv[3])

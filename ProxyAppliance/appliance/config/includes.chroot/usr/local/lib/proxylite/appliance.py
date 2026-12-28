@@ -141,7 +141,13 @@ def _cidr(value: str, label: str) -> ipaddress.IPv4Network:
 
 def _read_config_bytes(path: Path) -> bytes:
     with path.open("rb", buffering=0) as stream:
-        data = stream.read(MAX_CONFIG_BYTES + 1)
+        # Stop at the first NUL: an emulated floppy needs half a minute for all 1.44 MB.
+        data = b""
+        while len(data) <= MAX_CONFIG_BYTES and b"\0" not in data:
+            part = stream.read(16 * 1024)
+            if not part:
+                break
+            data += part
     if len(data) > MAX_CONFIG_BYTES:
         raise ApplianceConfigError("configuration device is larger than 1.44 MB")
     data = data.split(b"\0", 1)[0].strip()

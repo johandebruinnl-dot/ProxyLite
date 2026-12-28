@@ -8,7 +8,7 @@
 @font-face { font-family: "DM Sans"; src: url("../../ProxyAppliance/brand/fonts/DMSans-latin-wght.woff2") format("woff2"); font-weight: 400 700; }
 :root { --navy: #111522; --panel: #1A2030; --line: #343C50; --ink: #172238; --muted: #526078; --orange: #E8730F; --soft: #FFF4E8; --paper: #F7F8FB; }
 @page { size: A4; margin: 18mm 17mm 20mm 17mm;
-  @bottom-left { content: "Proxy.meNOW! installation guide \00B7  0.6.3"; font: 8.5pt "DM Sans"; color: #7C879E; }
+  @bottom-left { content: "Proxy.meNOW! installation guide \00B7  0.6.4"; font: 8.5pt "DM Sans"; color: #7C879E; }
   @bottom-right { content: counter(page); font: 8.5pt "DM Sans"; color: #7C879E; } }
 @page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
 * { box-sizing: border-box; }
@@ -66,7 +66,7 @@ figcaption { color: var(--muted); font-size: 8.8pt; margin-top: 1.6mm; }
   <h1>Installation guide</h1>
   <div class="sub">Turn one small VM into the gateway between your Internet-facing network and the closed networks of your test lab. One ISO, no disk, set up on its own screen.</div>
   <div class="shot"><img src="../../marketing/2026-12-05/screens/01-network.png" alt=""></div>
-  <div class="meta"><b>Version 0.6.3</b> &middot; December 2026 &middot; a meNOW! product &middot; menow.page</div>
+  <div class="meta"><b>Version 0.6.4</b> &middot; December 2026 &middot; a meNOW! product &middot; menow.page</div>
 </div>
 
 <section style="break-before: auto">
@@ -82,6 +82,7 @@ figcaption { color: var(--muted); font-size: 8.8pt; margin-top: 1.6mm; }
   <li><span>8</span>Ping, trace and sweep</li>
   <li><span>8b</span>Port forwards (RDP into the lab)</li>
   <li><span>8c</span>Routes and default gateway</li>
+  <li><span>8d</span>Save the settings</li>
   <li><span>9</span>Info, options and power</li>
   <li><span>10</span>Troubleshooting</li>
   <li><span>11</span>Reference</li>
@@ -103,22 +104,23 @@ figcaption { color: var(--muted); font-size: 8.8pt; margin-top: 1.6mm; }
   <li><b>Closed networks are isolated.</b> Nothing on the eth0 side can open a connection into them, and they cannot reach each other unless you allow it. Per network you choose whether it may reach the Internet only, the Internet and the uplink LAN, or nothing at all.</li>
   <li><b>Adapters are detected while it runs.</b> Add a network adapter to the VM and it appears on screen, ready to set up.</li>
 </ul>
-<div class="note"><b>Settings live in memory.</b> The appliance has no disk, so a restart forgets the settings. Setting it up again takes a minute.</div>
+<div class="note"><b>Save your settings.</b> The appliance runs from memory. Give the VM a virtual floppy or a small empty disk and press <b>F2</b>; the settings then come back at every start (section 8d). Without it, a restart forgets them.</div>
 </section>
 
 <section>
 <h2><span class="num">2</span>What you need</h2>
 <table>
   <tr><th>Item</th><th>Details</th></tr>
-  <tr><td>ISO</td><td><code>proxy-menow-0.6.3-amd64.iso</code> (about 300 MB). Check its SHA-256 before use (below).</td></tr>
+  <tr><td>ISO</td><td><code>proxy-menow-0.6.4-amd64.iso</code> (about 300 MB). Check its SHA-256 before use (below).</td></tr>
   <tr><td>Hypervisor</td><td>Microsoft Hyper-V (Generation 2 recommended) or VMware Workstation 17. Other hypervisors that boot an ISO with UEFI or BIOS should work but are not covered here.</td></tr>
-  <tr><td>VM size</td><td>1 virtual CPU, <b>1 GB of fixed memory</b> (less fails while the live image unpacks), no virtual disk.</td></tr>
+  <tr><td>VM size</td><td>1 virtual CPU, <b>1 GB of fixed memory</b> (less fails while the live image unpacks). No system disk.</td></tr>
+  <tr><td>To save settings</td><td>A <b>virtual floppy</b> (Hyper-V Generation 1, VMware) or a small <b>empty virtual disk</b>, 1 GB is plenty (Hyper-V Generation 2, which has no floppy drive).</td></tr>
   <tr><td>Adapter 1</td><td>Connected to the network with Internet access (an External switch, a bridged or NAT network). Becomes <code>eth0</code>.</td></tr>
   <tr><td>More adapters</td><td>One per closed network, each on its own <b>private</b> switch or LAN segment without a physical uplink.</td></tr>
 </table>
 <h3>Check the ISO</h3>
 <p>Compare the result with the value in <code>SHA256SUMS.txt</code> next to the ISO:</p>
-<pre><code>(Get-FileHash .\proxy-menow-0.6.3-amd64.iso -Algorithm SHA256).Hash</code></pre>
+<pre><code>(Get-FileHash .\proxy-menow-0.6.4-amd64.iso -Algorithm SHA256).Hash</code></pre>
 <div class="note"><b>Copy the ISO as a normal file.</b> It is attached to the VM's DVD drive; you do not need to make a USB stick bootable.</div>
 </section>
 
@@ -137,7 +139,7 @@ figcaption { color: var(--muted); font-size: 8.8pt; margin-top: 1.6mm; }
 </ol>
 <h3>With PowerShell (as Administrator on the host)</h3>
 <pre><code>$name = "Proxy.meNOW"
-$iso  = "D:\ISO\proxy-menow-0.6.3-amd64.iso"
+$iso  = "D:\ISO\proxy-menow-0.6.4-amd64.iso"
 New-VM -Name $name -Generation 2 -MemoryStartupBytes 1GB -NoVHD -SwitchName "External"
 Set-VMMemory -VMName $name -DynamicMemoryEnabled $false
 $dvd = Add-VMDvdDrive -VMName $name -Path $iso -Passthru
@@ -198,7 +200,7 @@ Add-VMNetworkAdapter -VMName "Proxy.meNOW" -SwitchName "Lab-A"</code></pre>
   <tr><td>Gateway</td><td>The appliance's own address on this network; lab machines use it as their default gateway and DNS server.</td></tr>
   <tr><td>Prefix length</td><td>Subnet size, 8 to 30 (24 = 255.255.255.0).</td></tr>
   <tr><td>DHCP</td><td><b>This appliance</b> hands out addresses from the first to the last address. <b>Relay to a server</b> passes requests on to a DHCP server in another closed network (see below). <b>Off</b> when a DHCP server sits on this network itself.</td></tr>
-  <tr><td>Outbound access</td><td><b>Internet only</b> (default): Internet yes, every private range (including the uplink LAN) blocked. <b>Internet and uplink LAN</b>: also reach the eth0 network. <b>None</b>: fully closed, no DNS either.</td></tr>
+  <tr><td>Outbound access</td><td><b>Internet only</b> (default): Internet yes, every private range (including the uplink LAN) blocked. <b>Internet and uplink LAN</b>: also reach the eth0 network. <b>No Internet (blocked)</b>: no way out at all, no DNS either. Port forwards still come in (section 8b).</td></tr>
   <tr><td>May reach</td><td>Other closed networks this one may open connections to, for example <code>eth1</code> or <code>eth1 eth3</code>, or <code>all</code>. Empty (default) keeps it separate.</td></tr>
 </table>
 <div class="note"><b>Separate by default.</b> Closed networks cannot reach each other. Allow it per network with <i>May reach</i>, or for all of them at once with <b>O</b> &rarr; <i>Closed nets reach each other</i>.</div>
@@ -231,7 +233,7 @@ Add-VMNetworkAdapter -VMName "Proxy.meNOW" -SwitchName "Lab-A"</code></pre>
 <h3>What reaches what</h3>
 <table>
   <tr><th>From</th><th>To</th><th>Allowed?</th></tr>
-  <tr><td>Closed network</td><td>Internet</td><td>Yes, unless the network is set to None</td></tr>
+  <tr><td>Closed network</td><td>Internet</td><td>Yes, unless the network is set to <i>No Internet (blocked)</i></td></tr>
   <tr><td>Closed network</td><td>Uplink LAN and other private ranges</td><td>Only with <i>Internet and uplink LAN</i></td></tr>
   <tr><td>Closed network</td><td>Another closed network</td><td>Only when listed in its <i>May reach</i>, or when <i>Closed nets reach each other</i> is on</td></tr>
   <tr><td>Uplink side</td><td>A lab machine</td><td>Only through a port forward you add (screen 5)</td></tr>
@@ -272,6 +274,15 @@ Add-VMNetworkAdapter -VMName "Proxy.meNOW" -SwitchName "Lab-A"</code></pre>
   <tr><td>Del</td><td>Remove the selected forward</td></tr>
 </table>
 <div class="note"><b>Good to know.</b> The lab machine must allow RDP in its own firewall, and its default gateway must be the appliance, so the answers find their way back. A forward to a closed network that is not attached shows <i>waiting</i> and starts when the adapter appears. The eth0 address can change with DHCP; give eth0 a fixed address (or a DHCP reservation) when you use forwards.</div>
+<h3>No Internet, but reachable with RDP</h3>
+<p>For a lab network that must not reach the Internet, while you still manage its machines from certain subnets:</p>
+<ol class="steps">
+  <li>On the Network screen, select the closed network, press Enter and set <b>Outbound access</b> to <b>No Internet (blocked)</b>. F10.</li>
+  <li>Press <b>5</b>, then <b>N</b>, and add a forward to the machine, for example eth0 port 3389 to <code>172.20.10.10</code> port 3389.</li>
+  <li>In <b>Only from</b>, enter the subnets that may connect, separated by a space: <code>192.168.1.0/24 10.20.0.0/16</code>. F10.</li>
+</ol>
+<p>The machines can now start no connection to the Internet or to the uplink LAN, and get no DNS from the appliance. An RDP session from an allowed subnet works, because its answers belong to a connection that came in. Every other source is refused. Add one forward per machine, each with its own eth0 port.</p>
+<div class="note"><b>Subnets behind another router.</b> If an allowed subnet is not eth0's own network, the appliance must know the way back to it: through its default gateway, or through a route on screen 6. Leave <i>May reach</i> empty as well if the network must stay away from your other closed networks.</div>
 </section>
 
 <section>
@@ -294,6 +305,22 @@ Add-VMNetworkAdapter -VMName "Proxy.meNOW" -SwitchName "Lab-A"</code></pre>
 <div class="note"><b>Way back.</b> A lab router behind a closed network needs a route back to the appliance, usually its default gateway set to the appliance's address in that closed network (for example 172.20.10.1). Otherwise answers do not find their way back.</div>
 <h3>Default gateway</h3>
 <p>Press <b>D</b> on the Routes screen to set a default gateway that replaces the one eth0 gets from DHCP or its static setting, for example when another router on the eth0 network should carry the Internet traffic. Leave it empty to use eth0's own. It must be on eth0's network.</p>
+</section>
+
+<section>
+<h2><span class="num">8d</span>Save the settings</h2>
+<p>Press <b>F2</b> to save everything you set up: networks, DHCP, port forwards, routes and options. At the next start the appliance restores it by itself. The top line shows <b>Saved</b> or <b>NOT SAVED (F2)</b>. Saving is always your choice; a change is live at once, but only F2 keeps it.</p>
+<h3>Add a place to save</h3>
+<p><b>Hyper-V Generation 2</b> has no floppy drive. Use a small empty disk; it can be added while the VM runs:</p>
+<pre><code>New-VHD -Path "D:\VM\proxy-settings.vhdx" -SizeBytes 1GB -Dynamic
+Add-VMHardDiskDrive -VMName "Proxy.meNOW" -Path "D:\VM\proxy-settings.vhdx"</code></pre>
+<p><b>Hyper-V Generation 1:</b> a virtual floppy, with the VM switched off.</p>
+<pre><code>New-VFD -Path "D:\VM\proxy-settings.vfd"
+Set-VMFloppyDiskDrive -VMName "Proxy.meNOW" -Path "D:\VM\proxy-settings.vfd"</code></pre>
+<p><b>VMware Workstation:</b> add a Floppy Drive with a new, empty floppy image, and keep the CD before the floppy in the boot order; or add a new 1 GB disk.</p>
+<div class="note"><b>Your other disks are safe.</b> The appliance only uses a disk that is completely empty and at most 4 GB, asks before the first save, and never writes to a disk that holds anything else. Do not format the disk or the floppy; leave it empty. A floppy from the older Configurator is only replaced after you confirm.</div>
+<h3>Adapters are recognised by their MAC address</h3>
+<p>After a restart each network returns to the adapter it was saved for, also when the eth order has changed. An adapter with an unknown MAC address never gets saved settings by itself, so a DHCP server cannot start on the wrong switch. If you replaced an adapter, or moved the VM and its MAC addresses changed, the Network screen says which network is waiting: select the new adapter, press <b>M</b>, choose the settings and then <b>F2</b>.</p>
 </section>
 
 <section>
@@ -320,7 +347,8 @@ Add-VMNetworkAdapter -VMName "Proxy.meNOW" -SwitchName "Lab-A"</code></pre>
   <tr><td>Lab machines get an unexpected address</td><td>Another DHCP server is on that switch (for example VMware's host-only network). Use a private switch or LAN segment, or turn off the other DHCP server.</td></tr>
   <tr><td>Adapters in an unexpected eth order</td><td>Match by MAC address; the order Linux finds adapters can differ from the VM settings.</td></tr>
   <tr><td>No LLDP neighbours</td><td>Many virtual switches do not pass LLDP frames. An empty list is not a fault.</td></tr>
-  <tr><td>Settings gone after a restart</td><td>Expected: the appliance keeps settings in memory only.</td></tr>
+  <tr><td>Settings gone after a restart</td><td>They were not saved: the top line shows <i>NOT SAVED</i>. Add a virtual floppy or small empty disk and press F2 (section 8d).</td></tr>
+  <tr><td><i>Waiting for the adapter of ...</i></td><td>That network's adapter is gone or was replaced by one with another MAC address. Its settings stay off for safety. Select the new adapter and press M (section 8d).</td></tr>
 </table>
 <h3>Optional: configuration floppy</h3>
 <p>Earlier versions read their settings from a virtual floppy (<code>config.vfd</code>) made with the Proxy.meNOW! Configurator. That still works: a floppy found at start is applied and the console shows <i>Floppy configuration active</i>. On BIOS VMs, put the CD before the floppy in the boot order. Setting up an adapter on the console replaces the floppy settings.</p>
@@ -330,7 +358,7 @@ Add-VMNetworkAdapter -VMName "Proxy.meNOW" -SwitchName "Lab-A"</code></pre>
 <h2><span class="num">11</span>Reference</h2>
 <table>
   <tr><th>Item</th><th>Value</th></tr>
-  <tr><td>Version</td><td>0.6.3 (Debian 12 live system, Linux 6.1)</td></tr>
+  <tr><td>Version</td><td>0.6.4 (Debian 12 live system, Linux 6.1)</td></tr>
   <tr><td>Uplink</td><td>eth0, DHCP by default</td></tr>
   <tr><td>Closed network suggestion</td><td>eth<i>n</i> &rarr; 172.20.<i>n</i>0.1/24, DHCP .100&ndash;.199, Internet only</td></tr>
   <tr><td>Services on closed networks</td><td>DHCP server or relay (UDP 67), DNS forwarding (UDP/TCP 53), ping</td></tr>

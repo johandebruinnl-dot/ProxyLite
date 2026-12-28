@@ -85,6 +85,28 @@ class StoreTests(unittest.TestCase):
                 store.write(medium, lab().to_json(), overwrite=True)
             self.assertEqual(disk.read_bytes(), before)
 
+    def test_floppy_is_read_sparingly(self):
+        """An emulated floppy manages about 40 KB/s."""
+        medium = store.write(self.make(), lab().to_json())
+        reads = []
+        original = store._read
+        store._read = lambda handle, count: reads.append(count) or original(handle, count)
+        try:
+            store.inspect(medium.path, True)
+        finally:
+            store._read = original
+        self.assertLessEqual(sum(reads), 64 * 1024)
+
+    def test_the_largest_possible_setup_fits_in_a_slot(self):
+        settings = lab()
+        settings.closed = [live.ClosedNetwork(f"eth{n}", "A long network name here", f"172.20.{n}.1", 24, True,
+                                              f"172.20.{n}.100", f"172.20.{n}.199") for n in range(1, 21)]
+        settings.forwards = [live.PortForward(f"RDP to server number {n}", "tcp+udp", 3389 + n, "172.20.10.10", 3389,
+                                              "192.168.100.0/24 192.168.101.0/24") for n in range(live.MAX_FORWARDS)]
+        settings.routes = [live.RouteSetting(f"Route number {n}", f"10.{n}.0.0/16", "172.20.10.254", 100)
+                           for n in range(live.MAX_ROUTES)]
+        self.assertEqual(live.LiveSettings.from_json(store.write(self.make(), settings.to_json()).settings), settings)
+
     def test_only_small_unpartitioned_writable_disks_are_looked_at(self):
         block, dev = Path(self.temp.name) / "block", Path(self.temp.name) / "dev"
         dev.mkdir()

@@ -118,10 +118,11 @@ cd ProxyAppliance
 A two-network example is available at
 [`ProxyAppliance/examples/two-network-profile.json`](ProxyAppliance/examples/two-network-profile.json).
 
-## Live console (no floppy needed)
+## Live console
 
 The `live-console` branch boots straight into a full-screen, keyboard-driven
-console on the VM screen. No virtual floppy is required.
+console on the VM screen. A virtual floppy or small empty disk is optional: `F2`
+saves the settings on it and they come back at the next start.
 
 | Key | Screen | What it does |
 | --- | --- | --- |
@@ -132,13 +133,14 @@ console on the VM screen. No virtual floppy is required.
 
 `O` opens options (hostname, let closed networks reach each other, LLDP on
 eth0), `S` opens a root shell and `X` restarts or powers off. Settings live in
-memory: a restart forgets them.
+memory until you save them with `F2`. Adapters are recognised by MAC address.
 
 Roles: **eth0 is always the uplink** to the network with Internet access. Each
 other adapter can be a **closed network**: the appliance is its gateway, can
 hand out DHCP and DNS, and NATs its traffic out through eth0. Outbound policy
 per closed network is *Internet only* (all private ranges blocked), *Internet
-and uplink LAN*, or *None*. Nothing on the eth0 side can connect in.
+and uplink LAN*, or *No Internet (blocked)*. From the eth0 side only the port
+forwards you add can connect in.
 
 ### Hyper-V (Generation 2) quick start
 
