@@ -281,6 +281,7 @@ Add-VMNetworkAdapter -VMName "Proxy.meNOW" -SwitchName "Lab-A"</code></pre>
   <li>Press <b>5</b>, then <b>N</b>, and add a forward to the machine, for example eth0 port 3389 to <code>172.20.10.10</code> port 3389.</li>
   <li>In <b>Only from</b>, enter the subnets that may connect, separated by a space: <code>192.168.1.0/24 10.20.0.0/16</code>. F10.</li>
 </ol>
+<figure><img src="../../marketing/2026-12-28/screens/13-no-internet.png" alt=""><figcaption>The Servers network has no Internet; only one port forward comes in from the eth0 side.</figcaption></figure>
 <p>The machines can now start no connection to the Internet or to the uplink LAN, and get no DNS from the appliance. An RDP session from an allowed subnet works, because its answers belong to a connection that came in. Every other source is refused. Add one forward per machine, each with its own eth0 port.</p>
 <div class="note"><b>Subnets behind another router.</b> If an allowed subnet is not eth0's own network, the appliance must know the way back to it: through its default gateway, or through a route on screen 6. Leave <i>May reach</i> empty as well if the network must stay away from your other closed networks.</div>
 </section>
@@ -319,6 +320,7 @@ Add-VMHardDiskDrive -VMName "Proxy.meNOW" -Path "D:\VM\proxy-settings.vhdx"</cod
 Set-VMFloppyDiskDrive -VMName "Proxy.meNOW" -Path "D:\VM\proxy-settings.vfd"</code></pre>
 <p><b>VMware Workstation:</b> add a Floppy Drive with a new, empty floppy image, and keep the CD before the floppy in the boot order; or add a new 1 GB disk.</p>
 <div class="note"><b>Your other disks are safe.</b> The appliance only uses a disk that is completely empty and at most 4 GB, asks before the first save, and never writes to a disk that holds anything else. Do not format the disk or the floppy; leave it empty. A floppy from the older Configurator is only replaced after you confirm.</div>
+<figure><img src="../../marketing/2026-12-28/screens/11-restored.png" alt=""><figcaption>After a restart: the settings are back and the top line shows Saved.</figcaption></figure>
 <h3>Adapters are recognised by their MAC address</h3>
 <p>After a restart each network returns to the adapter it was saved for, also when the eth order has changed. An adapter with an unknown MAC address never gets saved settings by itself, so a DHCP server cannot start on the wrong switch. If you replaced an adapter, or moved the VM and its MAC addresses changed, the Network screen says which network is waiting: select the new adapter, press <b>M</b>, choose the settings and then <b>F2</b>.</p>
 </section>

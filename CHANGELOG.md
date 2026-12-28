@@ -16,6 +16,10 @@
   the network has no way out, while port forwards such as RDP still come in
   from the PCs or subnets in "Only from" (several allowed).
 - The console keeps its colours after leaving the shell.
+- Tested in VMware: save to floppy (BIOS) and to an empty disk (UEFI), hard
+  power-off, restore with eth1 and eth2 swapped; blocked network reachable on
+  the RDP port from a listed source only; an old Configurator floppy. Saving
+  has not run on Hyper-V yet.
 
 ## 0.6.3 - 2026-12-16
 
