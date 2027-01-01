@@ -2,7 +2,9 @@
 
 <img src="ProxyAppliance/brand/proxy-menow-logo.png" alt="Proxy.meNOW!" width="420">
 
-**Proxy.meNOW!** (formerly ProxyLite) is a meNOW! product ([menow.page](https://menow.page/)).
+**Proxy.meNOW!** (formerly ProxyLite) is a meNOW! product
+([menow.page](https://menow.page/)). Its web page is
+[proxymenow.menow.page](https://proxymenow.menow.page/).
 The repository, folders, file names and service names keep the ProxyLite name, so
 existing builds, scripts and deployments keep working.
 
