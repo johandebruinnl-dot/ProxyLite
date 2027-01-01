@@ -383,4 +383,4 @@ ProxyLite's original configurator, appliance integration, build, and
 tinyPinger source is MIT-licensed. Debian packages included in generated ISOs
 retain their individual copyright and license terms. Legacy vendor media,
 vendor VFD contents, and other third-party software are not covered by this
-repository's MIT license.
+repository's MIT license; see [THIRD-PARTY.md](THIRD-PARTY.md).

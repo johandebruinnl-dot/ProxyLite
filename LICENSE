@@ -19,10 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-This license covers the original configurator, ProxyLite appliance integration
-source, build automation, tests, and documentation in this repository. Debian
-packages assembled into the open appliance ISO retain their individual license
-terms. It does not license or grant redistribution rights for a legacy
-hvproxy.iso, a vendor-supplied config.vfd, Veeam software, VMware software, or
-any other third-party component.
